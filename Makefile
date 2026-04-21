@@ -1,4 +1,4 @@
-.PHONY: up down logs migrate test
+.PHONY: up down logs migrate test-dispatcher test-rag test-prompts
 
 up:
 	docker compose up -d
