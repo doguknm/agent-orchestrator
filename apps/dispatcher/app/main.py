@@ -17,8 +17,10 @@ app.add_middleware(
 
 from app.routes import runs as runs_router
 from app.routes import jobs as jobs_router
+from app.routes import sse as sse_router
 app.include_router(runs_router.router)
 app.include_router(jobs_router.router)
+app.include_router(sse_router.router)
 
 @app.get("/health")
 async def health():
