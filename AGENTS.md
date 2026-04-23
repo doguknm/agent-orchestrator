@@ -421,6 +421,9 @@ The docker-compose dev volume `./apps/dispatcher:/app:cached` replaces the entir
 ### Why does POST /runs create the planner job immediately?
 Originally the scheduler created the planner job, which caused a race where a new run sat in `pending` for up to 2s before anything happened. Creating it in the POST handler makes the job visible in the `GET /runs/{id}/jobs` response immediately and lets the scheduler pick it up on the very next tick.
 
+### Why is the token inspector non-blocking by design?
+Every token inspector operation (recording, injection, querying, warning) is wrapped in `try/except`. On any error it logs at WARNING or ERROR level and continues. The feature is advisory — it must never prevent a job from starting, a job from completing, or a run from finishing. This was a deliberate design constraint: the token cost of instrumentation is zero if it fails.
+
 ---
 
 ## Config (`apps/dispatcher/app/config.py`)
@@ -463,6 +466,10 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 9. **New providers need API keys at container start** — `config.py` reads keys at import time via pydantic-settings. If you add `GEMINI_API_KEY` or `OPENAI_API_KEY` to `.env` after the container is running, you must recreate the container (`docker compose up -d dispatcher`) to pick them up — a restart alone is not sufficient.
 
 10. **agentModels UI selections are not yet wired to the backend** — `TaskForm.tsx` has per-agent model dropdowns in Manual mode, but `agentModels` is not currently included in the `createRun()` API call. The planner always assigns models from its own prompt logic. This will be fixed in the next sprint — see `ROUTING_PLAN.md`.
+
+11. **token_inspector runs before awaiting_approval in auto_route mode** — the run does not pause for user approval until the token inspector job completes. If the inspector job fails (LLM error or injection failure), the `planner_review` SSE event is still emitted but without the `token_budget_report` field. The frontend must handle both cases.
+
+12. **AppSetting key format for model limits** — `max_tokens_{model_sanitized}` where `model_sanitized` replaces `/` and `:` with `_`. For example, `openai/gpt-4o` → `max_tokens_openai_gpt-4o`. This is the key used by both the backend route and the dispatcher warning guard.
 
 ---
 
