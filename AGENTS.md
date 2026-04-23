@@ -266,13 +266,15 @@ logs/
 Run (1) ──── (N) Job
  |                |
  └── (N) SSEEvent └── (N) SSEEvent
- |
- └── (N) ContextSource
+ |                |
+ └── (N) ContextSource └── (N) TokenUsage
 ```
 
 **Run** — one user request. Fields: `id`, `task_description`, `routing_mode` (manual/auto_route), `pm_model`, `brainstorm_enabled`, `status` (pending → running → completed/failed), `created_at`, `completed_at`.
 
-**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer).
+**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer).
+
+**TokenUsage** — one row written per completed job. Fields: `id`, `job_id` (FK to jobs), `run_id` (FK to runs), `role`, `model`, `complexity` (1–5), `estimated_tokens` (planner's estimate), `actual_tokens` (real count from provider API), `recorded_at`. Indexed on `(run_id)` and `(role, model, complexity)` for the token inspector's GROUP BY queries.
 
 **SSEEvent** — append-only log of streaming events. Types: see SSE event types section below.
 
