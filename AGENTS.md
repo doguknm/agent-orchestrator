@@ -289,14 +289,16 @@ Run (1) ──── (N) Job
 3. `dispatcher.py:execute_job()` loads `packages/agents/planner.md`, builds the prompt by injecting `{{task_description}}` and `{{dependencies_output}}`, calls the LLM, streams tokens via SSE.
 4. The planner returns a `subtask_list` JSON: array of `{index, role, model, description, depends_on, complexity, estimated_tokens}`.
 5. `_spawn_subtasks()` creates one Job row per subtask. Jobs with `depends_on=[]` get status=`ready` immediately; others get `pending`.
+5a. (auto_route mode only) `_inject_token_inspector()` is called (wrapped in `try/except`). A `token_inspector` job is inserted at the next index with `depends_on=[planner_index]`, status=`ready`. The run is NOT set to `awaiting_approval` yet — the token inspector runs first. If `_inject_token_inspector()` fails for any reason, the pipeline continues without it.
 6. `_inject_input_contexts()` fills `input_context` for newly-ready jobs. If the serialised payload exceeds `CONTEXT_SUMMARIZER_THRESHOLD_KB` (15 KB by default), a `context_summarizer` job is auto-inserted: it receives the raw payload, and the downstream job's `depends_on` is rewired to `[summarizer_index]` until the summarizer completes.
 7. `_promote_ready_jobs()` scans all pending jobs and promotes any whose dependencies are all completed.
 8. `scheduler_loop()` picks up ready subtask jobs, runs them in parallel (up to `max_concurrent_jobs`).
 9. Each job calls its LLM, streams tokens, writes `output` to DB, marks `completed`.
 10. For `reviewer_backend` and `reviewer_frontend` jobs: if `output.verdict == "request_changes"` and `job.revision_count < 1`, `_handle_reviewer_completion()` spawns a revision developer job (pre-built `input_context` with original code + reviewer findings, `revision_count=1`) and a second-pass reviewer job. The second reviewer's verdict is final.
-11. Steps 6–10 repeat after every job completion until all jobs are done.
-12. `_maybe_complete_run()` marks the Run `completed` or `failed` once all non-planner jobs have a terminal status.
-12. The browser receives every token via `GET /runs/{id}/stream` (SSE).
+11. (auto_route mode) When the `token_inspector` job completes (or fails), the dispatcher sets `run.status = "awaiting_approval"` and emits a `planner_review` SSE event. If the token inspector succeeded, the event includes the `token_budget_report`; if it failed, the raw planner output is used and no budget report is included. The pipeline does not block on the inspector's verdict.
+12. Steps 6–11 repeat after every job completion until all jobs are done.
+13. `_maybe_complete_run()` marks the Run `completed` or `failed` once all non-planner jobs have a terminal status.
+14. The browser receives every token via `GET /runs/{id}/stream` (SSE).
 
 ---
 
@@ -363,6 +365,10 @@ Log format: `YYYY-MM-DD HH:MM:SS  [TAG      ] message`
 | `[FALLBACK  ]` | Primary provider failed; trying fallback provider |
 | `[SUMMARIZER]` | Auto-inserted context_summarizer job for an oversized payload |
 | `[REVISION  ]` | Reviewer returned request_changes; revision dev + reviewer spawned |
+| `[TOKEN_REC ]` | `INFO`: Successful token usage record written to DB after job completion |
+| `[TOKEN_WARN]` | `WARNING`: Job estimated tokens exceeds configured per-model max (non-blocking) |
+| `[TOKEN_INJ ]` | `INFO`: token_inspector job successfully injected into the DAG |
+| `[TOKEN_ERR ]` | `WARNING`: Any token inspector operation failed and was skipped; pipeline continues |
 | `[RUN_END   ]` | Run terminal status |
 
 ---
@@ -379,6 +385,7 @@ Log format: `YYYY-MM-DD HH:MM:SS  [TAG      ] message`
 | `run_failed` | `{error}` | Run terminal failure |
 | `human_input_required` | `{question, options, context_summary}` | PM agent paused for user input |
 | `ping` | `{}` | Keepalive every 15s |
+| `job_token_warning` | `{job_id, role, model, estimated_tokens, max_tokens}` | Estimated tokens exceeds configured per-model max; job still runs |
 
 ---
 
