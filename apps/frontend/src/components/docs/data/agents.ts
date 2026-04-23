@@ -1,0 +1,212 @@
+export type AgentType = "orchestrator" | "developer" | "reviewer" | "support" | "system"
+
+export interface AgentDef {
+  role: string
+  label: string
+  type: AgentType
+  defaultModel: string
+  purpose: string
+  input: string
+  output: string
+  dependsOn: string[]
+  dependedOnBy: string[]
+  addedDate?: string
+}
+
+export const AGENT_DEFS: AgentDef[] = [
+  {
+    role: "project_manager",
+    label: "Project Manager",
+    type: "orchestrator",
+    defaultModel: "openai/gpt-4o-mini",
+    purpose: "Clarifies the task with the user via multi-turn Q&A and produces a scoped brief for the Planner.",
+    input: "task_description, attached context sources, user answers",
+    output: "brief — task_summary, key_constraints, recommended_approach",
+    dependsOn: [],
+    dependedOnBy: ["planner"],
+  },
+  {
+    role: "planner",
+    label: "Planner",
+    type: "orchestrator",
+    defaultModel: "openai/gpt-4o",
+    purpose: "Decomposes the brief into a DAG of subtasks, assigning roles, models, and dependencies to each job.",
+    input: "PM brief (via dependencies_output), routing_mode, preferred_provider",
+    output: "subtask_list — array of subtasks with index, role, model, depends_on",
+    dependsOn: ["project_manager"],
+    dependedOnBy: ["solution_designer"],
+  },
+  {
+    role: "solution_designer",
+    label: "Solution Designer",
+    type: "support",
+    defaultModel: "openai/gpt-4o",
+    purpose: "Designs architecture, API contracts, and data flows before any code is written.",
+    input: "PM brief",
+    output: "architecture_design — components, api_contracts, data_flows, ADRs",
+    dependsOn: [],
+    dependedOnBy: ["database_architect", "frontend_developer", "devops"],
+  },
+  {
+    role: "database_architect",
+    label: "Database Architect",
+    type: "developer",
+    defaultModel: "gemini/gemini-2.5-pro",
+    purpose: "Designs the data layer — SQLModel table definitions, indexes, and migration strategy.",
+    input: "architecture_design from solution_designer",
+    output: "schema_design — table definitions, index strategy, migration files",
+    dependsOn: ["solution_designer"],
+    dependedOnBy: ["backend_developer"],
+  },
+  {
+    role: "backend_developer",
+    label: "Backend Developer",
+    type: "developer",
+    defaultModel: "gemini/gemini-2.5-pro",
+    purpose: "Implements FastAPI routes, service logic, and integrations per the solution design. On revision pass, applies reviewer findings as surgical fixes.",
+    input: "schema_design from database_architect (or code_output + review_result on revision pass)",
+    output: "code_output — file_path + content pairs for all backend files",
+    dependsOn: ["database_architect"],
+    dependedOnBy: ["unit_tester", "integration_tester", "reviewer_backend", "devops", "documentation_writer"],
+  },
+  {
+    role: "frontend_developer",
+    label: "Frontend Developer",
+    type: "developer",
+    defaultModel: "gemini/gemini-2.5-pro",
+    purpose: "Implements Next.js components, pages, and hooks per the solution design. On revision pass, applies reviewer findings as surgical fixes.",
+    input: "architecture_design from solution_designer (or code_output + review_result on revision pass)",
+    output: "code_output — file_path + content pairs for all frontend files",
+    dependsOn: ["solution_designer"],
+    dependedOnBy: ["unit_tester", "integration_tester", "reviewer_frontend", "devops", "documentation_writer"],
+  },
+  {
+    role: "unit_tester",
+    label: "Unit Tester",
+    type: "support",
+    defaultModel: "gemini/gemini-2.0-flash",
+    purpose: "Writes isolated unit tests with mocks and stubs. No DB, no network, no filesystem. Runs in parallel with integration_tester.",
+    input: "code_output from developer agent(s)",
+    output: "unit_test_output — test files with coverage report, no integration dependencies",
+    dependsOn: ["backend_developer"],
+    dependedOnBy: ["debugger"],
+    addedDate: "2026-04-23",
+  },
+  {
+    role: "integration_tester",
+    label: "Integration Tester",
+    type: "support",
+    defaultModel: "gemini/gemini-2.5-pro",
+    purpose: "Writes API route tests against real Postgres, SSE stream validation, scheduler behaviour tests, and FOR UPDATE SKIP LOCKED coverage. Runs in parallel with unit_tester.",
+    input: "code_output from developer agent(s)",
+    output: "integration_test_output — test files using real DB fixtures and httpx AsyncClient",
+    dependsOn: ["backend_developer"],
+    dependedOnBy: ["debugger"],
+    addedDate: "2026-04-23",
+  },
+  {
+    role: "debugger",
+    label: "Debugger",
+    type: "support",
+    defaultModel: "gemini/gemini-2.5-pro",
+    purpose: "Reads failing test output and produces a minimal fix patch. Only spawned when tests fail.",
+    input: "test_output from unit_tester or integration_tester + original code under test",
+    output: "patch_output — file patches to fix the failing tests",
+    dependsOn: ["unit_tester", "integration_tester"],
+    dependedOnBy: [],
+  },
+  {
+    role: "reviewer_backend",
+    label: "Backend Reviewer",
+    type: "reviewer",
+    defaultModel: "openai/gpt-4o",
+    purpose: "Reviews backend code for quality, OWASP Top 10 security issues, and production reliability. When verdict is request_changes, the dispatcher spawns one revision developer + second reviewer pass automatically.",
+    input: "code_output from backend_developer",
+    output: "review_result — verdict (approve/request_changes), findings list with severity",
+    dependsOn: ["backend_developer"],
+    dependedOnBy: [],
+  },
+  {
+    role: "reviewer_frontend",
+    label: "Frontend Reviewer",
+    type: "reviewer",
+    defaultModel: "openai/gpt-4o",
+    purpose: "Reviews frontend code for quality, accessibility, and React best practices. When verdict is request_changes, the dispatcher spawns one revision developer + second reviewer pass automatically.",
+    input: "code_output from frontend_developer",
+    output: "review_result — verdict (approve/request_changes), findings list with severity",
+    dependsOn: ["frontend_developer"],
+    dependedOnBy: [],
+    addedDate: "2026-04-23",
+  },
+  {
+    role: "devops",
+    label: "DevOps",
+    type: "developer",
+    defaultModel: "openai/gpt-4o-mini",
+    purpose: "Runs in two modes: early risk assessment (after solution_designer) with quantitative thresholds, and late infra config (after developers) generating Docker Compose, K8s manifests, and CI/CD pipeline.",
+    input: "architecture_design + code_output from all developer agents",
+    output: "risk_assessment (early) | code_output — Dockerfile, docker-compose.yml, K8s manifests, CI/CD pipeline (late)",
+    dependsOn: ["backend_developer", "frontend_developer"],
+    dependedOnBy: ["documentation_writer"],
+  },
+  {
+    role: "context_summarizer",
+    label: "Context Summarizer",
+    type: "system",
+    defaultModel: "gemini/gemini-2.0-flash",
+    purpose: "Auto-injected by the dispatcher when a job's dependency payload exceeds 15 KB. Compresses upstream outputs to under 5 KB without losing schema definitions, API contracts, or security findings. Never added manually to the DAG.",
+    input: "raw combined output of upstream jobs (> 15 KB)",
+    output: "context_summary — summary_by_job keyed to preserve original job_N structure",
+    dependsOn: [],
+    dependedOnBy: [],
+    addedDate: "2026-04-23",
+  },
+  {
+    role: "documentation_writer",
+    label: "Documentation Writer",
+    type: "support",
+    defaultModel: "openai/gpt-4o-mini",
+    purpose: "Final optional DAG node. Reads all developer and architecture outputs and produces a README, API reference, and deployment guide.",
+    input: "code_output from backend_developer and frontend_developer; devops output if present",
+    output: "documentation_output — README.md, docs/api-reference.md, docs/deployment.md",
+    dependsOn: ["backend_developer", "frontend_developer"],
+    dependedOnBy: [],
+    addedDate: "2026-04-23",
+  },
+  {
+    role: "token_inspector",
+    label: "Token Inspector",
+    type: "system",
+    defaultModel: "gemini/gemini-2.0-flash",
+    purpose: "Auto-injected after the planner in auto_route mode (advisory in manual mode). Analyses historical token usage per role/model/complexity, revises the planner's estimates using real data or a static baseline, and flags jobs that exceed per-model limits. Never manually added to the DAG.",
+    input: "subtask_list from planner, historical_averages (GROUP BY from token_usage table), model_limits (AppSetting overrides merged with ModelInfo defaults)",
+    output: "token_budget_report — total_estimated_tokens, confidence (high/medium/low), per_job array with inspector_estimate and source (historical/baseline), warnings list",
+    dependsOn: ["planner"],
+    dependedOnBy: [],
+    addedDate: "2026-04-24",
+  },
+]
+
+export const AGENT_TYPE_COLORS: Record<AgentType, string> = {
+  orchestrator: "bg-purple-500/15 text-purple-400 border-purple-500/30",
+  developer:    "bg-blue-500/15 text-blue-400 border-blue-500/30",
+  reviewer:     "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  support:      "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+  system:       "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
+}
+
+export const AGENT_TYPE_BORDER: Record<AgentType, string> = {
+  orchestrator: "border-l-purple-500",
+  developer:    "border-l-blue-500",
+  reviewer:     "border-l-amber-500",
+  support:      "border-l-emerald-500",
+  system:       "border-l-zinc-500",
+}
+
+export const AGENT_TYPE_LABEL: Record<AgentType, string> = {
+  orchestrator: "Orchestrator",
+  developer:    "Developer",
+  reviewer:     "Reviewer",
+  support:      "Support",
+  system:       "System",
+}
