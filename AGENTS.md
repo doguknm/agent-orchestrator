@@ -19,7 +19,7 @@ Read this before touching any code. It tells you what the system does, how it is
 | FastAPI app entry | `apps/dispatcher/app/main.py` |
 | Job executor + LLM routing | `apps/dispatcher/app/dispatcher.py` |
 | Scheduler loop | `apps/dispatcher/app/scheduler.py` |
-| DB models (Run, Job, SSEEvent) | `apps/dispatcher/app/models.py` |
+| DB models (Run, Job, SSEEvent, ContextSource, TokenUsage) | `apps/dispatcher/app/models.py` |
 | Config / env settings | `apps/dispatcher/app/config.py` |
 | API routes | `apps/dispatcher/app/routes/` |
 | Agent system prompts | `packages/agents/*.md` |
