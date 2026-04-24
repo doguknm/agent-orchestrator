@@ -2,10 +2,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Literal
-from sqlalchemy import select
+from sqlalchemy import select, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_session
-from app.models import Run, Job
+from app.models import Run, Job, SSEEvent, ContextSource, TokenUsage
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -66,6 +66,20 @@ async def get_run(run_id: UUID, session: AsyncSession = Depends(get_session)):
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return run
+
+
+@router.delete("/{run_id}", status_code=204)
+async def delete_run(run_id: UUID, session: AsyncSession = Depends(get_session)):
+    run = await session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    # Delete children before parent (no cascade configured)
+    await session.execute(sa_delete(TokenUsage).where(TokenUsage.run_id == run_id))
+    await session.execute(sa_delete(SSEEvent).where(SSEEvent.run_id == run_id))
+    await session.execute(sa_delete(ContextSource).where(ContextSource.run_id == run_id))
+    await session.execute(sa_delete(Job).where(Job.run_id == run_id))
+    await session.delete(run)
+    await session.commit()
 
 
 class ApproveRunRequest(BaseModel):

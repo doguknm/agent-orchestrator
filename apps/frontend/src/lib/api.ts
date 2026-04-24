@@ -108,3 +108,8 @@ export async function getRuns(): Promise<RunSummary[]> {
   if (!res.ok) throw new Error(`getRuns failed: ${res.status}`);
   return res.json();
 }
+
+export async function deleteRun(runId: string): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`deleteRun failed: ${res.status}`);
+}
