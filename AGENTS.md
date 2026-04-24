@@ -1,6 +1,8 @@
-# AGENTS.md — AI Context for myProjectTeam
+# AGENTS.md — Architecture Reference for myProjectTeam
 
-Read this before touching any code. It tells you what the system does, how it is structured, every key architectural decision and why it was made, and the gotchas that have already bitten us.
+> **Note:** This file serves two purposes: (1) it is the authoritative **architecture reference** for this codebase — read it before touching any code; (2) it is auto-discovered as a cross-tool memory file by AI coding assistants (Claude Code, OpenAI Codex, Gemini CLI, etc.). Do not rename it.
+
+It tells you what the system does, how it is structured, every key architectural decision and why it was made, and the gotchas that have already bitten us.
 
 ---
 
@@ -118,6 +120,15 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ---
 
+## Maintenance
+
+After every development task, update the following before declaring work done:
+
+- **README.md** — reflect any change to visible behavior, structure, API, agents, env vars, log tags, or workflow commands.
+- **AGENTS.md (this file)** — reflect any change to architecture decisions, data model, module responsibilities, SSE event types, run execution flow, config settings, or gotchas. Add a new numbered gotcha entry for any new pitfall.
+
+---
+
 ## Critical Technical Patterns
 
 ### LLM model naming — provider determined by string prefix
@@ -177,7 +188,7 @@ apps/dispatcher/
                         spawns asyncio.Task per job.
     sse.py              In-memory SSE channel manager (SSEManager).
     routes/
-      runs.py           POST /runs (creates Run + planner job), GET /runs/{id}
+      runs.py           GET /runs (list all runs, reverse-chronological), POST /runs (creates Run + planner job), GET /runs/{id}, DELETE /runs/{id}
       jobs.py           GET /runs/{id}/jobs
       sse.py            GET /runs/{id}/stream  (EventSource endpoint)
       context.py        POST /context/upload, POST /context/github  (RAG ingestion)
@@ -185,6 +196,7 @@ apps/dispatcher/
       settings.py       GET/PUT /settings  (app-level key-value settings)
       token_inspector.py  GET /token-inspector/history, GET /token-inspector/limits,
                           POST /token-inspector/limits
+      checkpoints.py    POST /runs/{id}/checkpoint/{job_index}/approve|retry|abort
   alembic/
     env.py              Reads DATABASE_URL env var — overrides alembic.ini's localhost default.
     versions/
@@ -194,18 +206,21 @@ apps/dispatcher/
       004_add_revision_count_to_jobs.py  Adds revision_count INTEGER DEFAULT 0 to jobs.
       005_add_token_usage_table.py       Creates token_usage table + two indexes.
       006_add_actual_tokens_to_jobs.py   Adds actual_tokens INTEGER nullable to jobs.
+      007_add_checkpoint_fields.py       Adds checkpoint_reason TEXT, superseded_by UUID, retry_of UUID to jobs.
   alembic.ini           sqlalchemy.url = localhost — only used as fallback when DATABASE_URL unset.
 
 apps/frontend/
   src/lib/
-    types.ts            Run, Job, CreateRunRequest, SSEEvent TypeScript interfaces.
-    api.ts              Thin fetch wrapper: createRun, getRun, getJobs, openSSEStream.
+    types.ts            Run, Job, CreateRunRequest, SSEEvent, CheckpointRequiredPayload TypeScript interfaces.
+    api.ts              Thin fetch wrapper: createRun, getRun, getJobs, getRuns, approveCheckpoint, retryCheckpoint, abortCheckpoint, openSSEStream.
   src/components/
     TaskForm.tsx         Submit form — task description, routing mode, PM model selector,
                          per-agent model table (Manual mode), provider preference (Auto mode).
-    JobCard.tsx          Single job status card with role badge and token output.
+    JobCard.tsx          Single job status card with role badge, token output, superseded visual state.
     SSEStream.tsx        Connects EventSource, dispatches events to parent.
-    RunView.tsx          Combines SSEStream + JobCard list for a live run page.
+    RunView.tsx          Combines SSEStream + JobCard list + CheckpointCard for a live run page.
+    RunSidebar.tsx       Sticky sidebar listing all runs with status dots (amber pulse for awaiting_checkpoint).
+    CheckpointCard.tsx   Human-in-the-loop checkpoint UI: context summary, offending output, action buttons.
     settings/
       TokenLimits.tsx     Per-model max token configuration. One editable row per model;
                           saves custom overrides to /token-inspector/limits.
@@ -270,9 +285,9 @@ Run (1) ──── (N) Job
  └── (N) ContextSource └── (N) TokenUsage
 ```
 
-**Run** — one user request. Fields: `id`, `task_description`, `routing_mode` (manual/auto_route), `pm_model`, `brainstorm_enabled`, `status` (pending → running → completed/failed), `created_at`, `completed_at`.
+**Run** — one user request. Fields: `id`, `task_description`, `routing_mode` (manual/auto_route), `pm_model`, `brainstorm_enabled`, `status` (pending → running → awaiting_approval / awaiting_checkpoint / awaiting_human_input → completed/failed), `created_at`, `completed_at`.
 
-**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer).
+**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed/superseded), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer), `checkpoint_reason` (TEXT NULL — set when a job is paused at a checkpoint: `reviewer_blockers`, `tester_failed`, `parse_error`, `provider_exhausted`, `job_timeout`), `superseded_by` (UUID NULL → jobs.id — FK to the replacement job created when user retries), `retry_of` (UUID NULL → jobs.id — inverse FK; the replacement job points back to its predecessor).
 
 **TokenUsage** — one row written per completed job. Fields: `id`, `job_id` (FK to jobs), `run_id` (FK to runs), `role`, `model`, `complexity` (1–5), `estimated_tokens` (planner's estimate), `actual_tokens` (real count from provider API), `recorded_at`. Indexed on `(run_id)` and `(role, model, complexity)` for the token inspector's GROUP BY queries.
 
@@ -288,17 +303,18 @@ Run (1) ──── (N) Job
 2. `scheduler_loop()` polls every 2s. It finds the `ready` planner job, flips it to `running`, and spawns an `asyncio.Task`.
 3. `dispatcher.py:execute_job()` loads `packages/agents/planner.md`, builds the prompt by injecting `{{task_description}}` and `{{dependencies_output}}`, calls the LLM, streams tokens via SSE.
 4. The planner returns a `subtask_list` JSON: array of `{index, role, model, description, depends_on, complexity, estimated_tokens}`.
-5. `_spawn_subtasks()` creates one Job row per subtask. Jobs with `depends_on=[]` get status=`ready` immediately; others get `pending`.
-5a. (auto_route mode only) `_inject_token_inspector()` is called (wrapped in `try/except`). A `token_inspector` job is inserted at the next index with `depends_on=[planner_index]`, status=`ready`. The run is NOT set to `awaiting_approval` yet — the token inspector runs first. If `_inject_token_inspector()` fails for any reason, the pipeline continues without it.
+5. (auto_route mode only) `_inject_token_inspector()` is called (returns `bool`). A `token_inspector` job is inserted at the next index with `depends_on=[planner_index]`, status=`ready`, and `input_context` pre-set with `subtask_list`, `historical_averages`, and `model_limits`. Subtasks are NOT spawned yet. The run stays `running`. If injection fails, `planner_review` is emitted immediately with `token_budget_report: null` as a fallback and the run is set to `awaiting_approval`. In manual mode, subtasks are spawned immediately via `_spawn_subtasks()` and there is no approval step.
 6. `_inject_input_contexts()` fills `input_context` for newly-ready jobs. If the serialised payload exceeds `CONTEXT_SUMMARIZER_THRESHOLD_KB` (15 KB by default), a `context_summarizer` job is auto-inserted: it receives the raw payload, and the downstream job's `depends_on` is rewired to `[summarizer_index]` until the summarizer completes.
 7. `_promote_ready_jobs()` scans all pending jobs and promotes any whose dependencies are all completed.
-8. `scheduler_loop()` picks up ready subtask jobs, runs them in parallel (up to `max_concurrent_jobs`).
+8. `scheduler_loop()` picks up the `token_inspector` job (and all other ready jobs), runs them in parallel (up to `max_concurrent_jobs`).
 9. Each job calls its LLM, streams tokens, writes `output` to DB, marks `completed`.
-10. For `reviewer_backend` and `reviewer_frontend` jobs: if `output.verdict == "request_changes"` and `job.revision_count < 1`, `_handle_reviewer_completion()` spawns a revision developer job (pre-built `input_context` with original code + reviewer findings, `revision_count=1`) and a second-pass reviewer job. The second reviewer's verdict is final.
-11. (auto_route mode) When the `token_inspector` job completes (or fails), the dispatcher sets `run.status = "awaiting_approval"` and emits a `planner_review` SSE event. If the token inspector succeeded, the event includes the `token_budget_report`; if it failed, the raw planner output is used and no budget report is included. The pipeline does not block on the inspector's verdict.
-12. Steps 6–11 repeat after every job completion until all jobs are done.
-13. `_maybe_complete_run()` marks the Run `completed` or `failed` once all non-planner jobs have a terminal status.
-14. The browser receives every token via `GET /runs/{id}/stream` (SSE).
+10. For `reviewer_backend` and `reviewer_frontend` jobs: if `output.verdict == "request_changes"` and `job.revision_count < 1`, `_handle_reviewer_completion()` spawns a revision developer job (pre-built `input_context` with original code + reviewer findings, `revision_count=1`) and a second-pass reviewer job. If the second-pass reviewer (`revision_count=1`) still returns `request_changes` and `job.retry_of is None`, a `reviewer_blockers` checkpoint is raised: the run pauses with `awaiting_checkpoint`, a `checkpoint_required` SSE is emitted, and the user chooses Approve (continue anyway), Retry (re-run the reviewer), or Abort. If the reviewer was itself retried via the checkpoint (`retry_of` is set), its 2nd-pass result is accepted as final with no further loop. If a `unit_tester` or `integration_tester` job raises an unhandled exception and no `debugger` job exists in the DAG, `_handle_tester_failure()` raises a `tester_failed` checkpoint instead of marking the job failed — the run pauses for human decision (retry / approve-skip / abort).
+11. Three additional checkpoint conditions fire during `execute_job`: **`parse_error`** — if JSON extraction fails for any non-infrastructure role (not planner/pm/inspector/summarizer), the run is paused instead of storing raw output (actions: retry, abort); **`provider_exhausted`** — if the primary provider fails and all configured fallback providers also fail, the run is paused (actions: retry_with_model, abort); **`job_timeout`** — `dispatch_wrapper` in `main.py` wraps `execute_job` in `asyncio.wait_for(timeout=max_job_duration_seconds)`, on `TimeoutError` `execute_job` is cancelled and `_handle_job_timeout()` opens a fresh session to raise the checkpoint (actions: retry, abort).
+12. (auto_route mode) When the `token_inspector` job completes, `_handle_inspector_completion()` sets `run.status = "awaiting_approval"` and emits a single `planner_review` SSE event: `{subtasks: [...], token_budget_report: {...}}`. If the inspector failed (LLM error or job exception), the same handler is called with `output=None`, emitting `planner_review` with `token_budget_report: null`. `token_inspector` is excluded from `_maybe_complete_run`'s real-jobs check so its failure never fails or completes the run. The frontend renders the `PlannerReview` component: total estimated tokens + confidence badge, per-job inspector estimates with historical/baseline source chips, exceeds-limit badges, and a warnings section — all static (not recomputed when the user changes model dropdowns).
+13. User approves → `POST /runs/{id}/approve` stores confirmed `agent_models`, calls `_spawn_subtasks()` + `_inject_input_contexts()` + `_promote_ready_jobs()`. Execution resumes.
+14. Steps 6–10 repeat after every job completion until all jobs are done.
+15. `_maybe_complete_run()` marks the Run `completed` or `failed` once all non-planner, non-token_inspector jobs have a terminal status.
+16. The browser receives every token via `GET /runs/{id}/stream` (SSE).
 
 ---
 
@@ -369,6 +385,10 @@ Log format: `YYYY-MM-DD HH:MM:SS  [TAG      ] message`
 | `[TOKEN_WARN]` | `WARNING`: Job estimated tokens exceeds configured per-model max (non-blocking) |
 | `[TOKEN_INJ ]` | `INFO`: token_inspector job successfully injected into the DAG |
 | `[TOKEN_ERR ]` | `WARNING`: Any token inspector operation failed and was skipped; pipeline continues |
+| `[CHECKPOINT]` | Run paused at a checkpoint; or checkpoint resolved (approved/aborted) |
+| `[RETRY     ]` | User-initiated job retry: new Job row created |
+| `[SUPERSEDE ]` | Old job row marked superseded after a retry |
+| `[WATCHDOG  ]` | Job exceeded `max_job_duration_seconds`; timeout checkpoint raised |
 | `[RUN_END   ]` | Run terminal status |
 
 ---
@@ -384,6 +404,7 @@ Log format: `YYYY-MM-DD HH:MM:SS  [TAG      ] message`
 | `run_completed` | `{}` | All jobs done |
 | `run_failed` | `{error}` | Run terminal failure |
 | `human_input_required` | `{question, options, context_summary}` | PM agent paused for user input |
+| `checkpoint_required` | `{run_id, job_id, job_index, role, checkpoint_type, context_summary, offending_output, available_actions, downstream_job_indexes}` | Run paused at a human-in-the-loop checkpoint |
 | `ping` | `{}` | Keepalive every 15s |
 | `job_token_warning` | `{job_id, role, model, estimated_tokens, max_tokens}` | Estimated tokens exceeds configured per-model max; job still runs |
 
@@ -442,6 +463,7 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 | `scheduler_interval_seconds` | `2.0` | Polling frequency |
 | `max_concurrent_jobs` | `5` | Max parallel LLM calls |
 | `context_summarizer_threshold_kb` | `15` | Auto-insert context_summarizer when deps payload exceeds this size |
+| `max_job_duration_seconds` | `300` | Watchdog timeout per job (wired in PR3); configurable per-role via AppSetting |
 
 ---
 
@@ -467,9 +489,26 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 
 10. **agentModels UI selections are not yet wired to the backend** — `TaskForm.tsx` has per-agent model dropdowns in Manual mode, but `agentModels` is not currently included in the `createRun()` API call. The planner always assigns models from its own prompt logic. This will be fixed in the next sprint — see `ROUTING_PLAN.md`.
 
-11. **token_inspector runs before awaiting_approval in auto_route mode** — the run does not pause for user approval until the token inspector job completes. If the inspector job fails (LLM error or injection failure), the `planner_review` SSE event is still emitted but without the `token_budget_report` field. The frontend must handle both cases.
+11. **token_inspector runs before awaiting_approval in auto_route mode** — `planner_review` is emitted only after the `token_inspector` job completes (success or failure). On success the event payload contains `token_budget_report`; on failure (or injection failure) `token_budget_report` is `null`. `token_inspector` is excluded from `_maybe_complete_run`'s real-jobs check so its failure never fails or prematurely completes the run. The `PlannerReview` UI handles both the `null` and populated cases (shows a fallback line when the report is absent).
 
 12. **AppSetting key format for model limits** — `max_tokens_{model_sanitized}` where `model_sanitized` replaces `/` and `:` with `_`. For example, `openai/gpt-4o` → `max_tokens_openai_gpt-4o`. This is the key used by both the backend route and the dispatcher warning guard.
+
+13. **Changes to `packages/` require a container rebuild or manual file copy — they do NOT hot-reload.** The volume mount `./apps/dispatcher:/app:cached` only covers `/app`. Code in `packages/providers/`, `packages/prompts/`, and `packages/rag/` is installed to `/packages` at image build time and is invisible to uvicorn's file watcher. Two options when you change a package:
+    - **Rebuild (clean):** `docker compose up -d --build dispatcher` — correct but slow if RAG dependencies (torch, scipy) need downloading.
+    - **Manual copy (fast):** `docker cp <local-file> myprojectteam-dispatcher-1:/packages/<path>` then `docker compose exec dispatcher sh -c "touch /app/app/main.py"` to trigger a uvicorn reload. Works because packages are editable installs (`pip install -e`) so the running interpreter reads from disk.
+    - **Symptom of stale package:** `TypeError: Foo.method() takes N positional arguments but N+1 were given` — the running code has the old signature while the dispatcher uses the new one.
+
+14. **Planner output is logged to `logs/planner-logs/<run_id>.json`** — whenever a planner job completes, `dispatcher.py` writes the raw LLM response and the parsed output to this file (host path via `./logs:/app/logs` volume mount). When debugging planner issues (truncated output, wrong subtask list, `[PARSE_ERR]` warnings), check this file first before inspecting code or DB rows. A `"parsed": {"type": "raw", ...}` entry means JSON extraction failed — likely truncation.
+
+15. **Superseded jobs are treated as terminal in `_maybe_complete_run`** — when a user retries a paused job, the old row is set to `status='superseded'`. `_maybe_complete_run` counts `superseded` as a terminal status alongside `completed` and `failed`, but excludes superseded rows from the pass/fail verdict (only live terminal jobs determine whether the run succeeds). A run where all real jobs are `completed` except one that is `superseded` will correctly be marked `completed`.
+
+17. **2nd-pass reviewer checkpoint loop is prevented by the `retry_of is None` guard** — `resolve_checkpoint_retry` creates the new reviewer job with `retry_of = <old_reviewer_id>`. When that job completes, `_handle_reviewer_completion` checks `job.retry_of is None` before raising another checkpoint. Without this guard, clicking Retry would produce an infinite chain of checkpoint → retry → checkpoint.
+
+16. **`checkpoint_required` SSE event is the authoritative source of truth for `CheckpointCard`** — `RunView` stores the last received `checkpoint_required` payload in local state. If the user refreshes the page mid-checkpoint, the SSE connection re-opens but past events are not replayed. The `run.status === "awaiting_checkpoint"` check will show the card container, but `activeCheckpoint` state will be `null` so the card won't render. For full recovery after a page refresh on a paused run, the frontend should re-fetch the checkpoint payload from the job's `checkpoint_reason` field — this is planned for a follow-up (PR2+).
+
+18. **`parse_error` checkpoint is only raised for non-infrastructure roles** — `planner`, `project_manager`, `token_inspector`, and `context_summarizer` are in `_PARSE_CHECKPOINT_EXCLUDED` and keep the existing raw-output fallback. The planner already has a separate log + recovery path; the inspector is advisory (non-blocking by design).
+
+19. **`_handle_job_timeout` opens a new session — the original session is rolled back** — when `asyncio.wait_for` cancels `execute_job`, SQLAlchemy rolls back the session's pending transaction. Any mid-flight DB writes (e.g. model override written during fallback) are lost. The retried job starts fresh, which is correct. Do not attempt to reuse the original session in the timeout handler.
 
 ---
 
