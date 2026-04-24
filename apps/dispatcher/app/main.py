@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import engine, AsyncSessionLocal
+from app.models import Job
 from app.log_setup import log
 from app.scheduler import scheduler_loop
 from app.routes import runs as runs_router
@@ -27,10 +28,9 @@ async def lifespan(app: FastAPI):
         effective = await _build_effective_settings(session)
         app.state.provider_registry = build_registry(effective)
     
-    from app.dispatcher import execute_job
+    from app.dispatcher import execute_job, _handle_job_timeout
 
     async def dispatch_wrapper(job_id):
-        from app.dispatcher import _handle_job_timeout
         _timed_out = False
         async with AsyncSessionLocal() as session:
             try:
@@ -40,6 +40,14 @@ async def lifespan(app: FastAPI):
                 )
             except asyncio.TimeoutError:
                 _timed_out = True
+            except asyncio.CancelledError:
+                # Graceful shutdown: reset job to "ready" so it restarts on next boot.
+                async with AsyncSessionLocal() as s:
+                    job = await s.get(Job, job_id)
+                    if job and job.status == "running":
+                        job.status = "ready"
+                        await s.commit()
+                raise
         if _timed_out:
             await _handle_job_timeout(job_id)
 

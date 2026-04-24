@@ -626,7 +626,7 @@ async def _handle_job_timeout(job_id: UUID) -> None:
     """
     async with AsyncSessionLocal() as session:
         job = await session.get(Job, job_id)
-        if job is None or job.checkpoint_reason is not None:
+        if job is None or job.checkpoint_reason is not None or job.status in ("completed", "failed", "superseded"):
             return
         result = await session.execute(select(Job).where(Job.run_id == job.run_id))
         downstream = [
@@ -634,7 +634,7 @@ async def _handle_job_timeout(job_id: UUID) -> None:
             if job.index in (j.depends_on or []) and j.status in ("pending", "ready")
         ]
         log.warning(
-            f"[WATCHDOG  ] run={job.run_id} job={job_id} role={job.role} "
+            f"[WATCHDOG  ] run={str(job.run_id)} job={str(job_id)} role={job.role} "
             f"exceeded {settings.max_job_duration_seconds}s — raising checkpoint"
         )
         await raise_checkpoint(
