@@ -481,7 +481,7 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
             f"role={job.role} duration_ms={duration_ms} error={exc!r}"
         )
 
-        # Tester failure: pause run for human decision if no debugger exists.
+        # Fast-path: skip DB query for non-tester roles; _handle_tester_failure also guards internally.
         # Job stays "running" while checkpointed (consistent with other checkpoint types).
         if job.role in _TESTER_ROLES:
             raised = await _handle_tester_failure(job, session, run_id_str)
@@ -587,6 +587,8 @@ async def _handle_tester_failure(job: Job, session: AsyncSession, run_id_str: st
     """Raise a tester_failed checkpoint when a tester job errors and no debugger is in the DAG.
 
     Returns True if a checkpoint was raised (caller should skip _maybe_complete_run).
+    Note: if raise_checkpoint fails internally (it swallows its own exceptions), True is
+    still returned and the job will remain in 'running' — accepted known-stuck risk.
     """
     if job.role not in _TESTER_ROLES:
         return False
