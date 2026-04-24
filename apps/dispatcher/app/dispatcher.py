@@ -323,7 +323,24 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
                     log.warning(f"[FALLBACK  ] run={run_id_str} job={job_id_str} fallback provider {provider_id} also failed: {fallback_exc!r}")
                     continue
             else:
-                raise primary_exc
+                all_jobs_res = await session.execute(select(Job).where(Job.run_id == job.run_id))
+                downstream = [
+                    j.index for j in all_jobs_res.scalars().all()
+                    if job.index in (j.depends_on or []) and j.status in ("pending", "ready")
+                ]
+                await raise_checkpoint(
+                    job=job,
+                    checkpoint_type="provider_exhausted",
+                    context_summary=(
+                        f"{job.role} job exhausted all configured LLM providers. "
+                        "Select a different model or abort the run."
+                    ),
+                    offending_output={"error": str(primary_exc)},
+                    available_actions=["retry_with_model", "abort"],
+                    downstream_job_indexes=downstream,
+                    session=session,
+                )
+                return
 
         try:
             output = json.loads(full_text[full_text.find("{"):full_text.rfind("}") + 1])
