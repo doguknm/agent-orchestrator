@@ -619,6 +619,39 @@ async def _handle_tester_failure(job: Job, session: AsyncSession, run_id_str: st
     return True
 
 
+async def _handle_job_timeout(job_id: UUID) -> None:
+    """Raise a job_timeout checkpoint after dispatch_wrapper catches asyncio.TimeoutError.
+
+    Opens a fresh session because the original session was rolled back on cancellation.
+    """
+    async with AsyncSessionLocal() as session:
+        job = await session.get(Job, job_id)
+        if job is None or job.checkpoint_reason is not None:
+            return
+        result = await session.execute(select(Job).where(Job.run_id == job.run_id))
+        downstream = [
+            j.index for j in result.scalars().all()
+            if job.index in (j.depends_on or []) and j.status in ("pending", "ready")
+        ]
+        log.warning(
+            f"[WATCHDOG  ] run={job.run_id} job={job_id} role={job.role} "
+            f"exceeded {settings.max_job_duration_seconds}s — raising checkpoint"
+        )
+        await raise_checkpoint(
+            job=job,
+            checkpoint_type="job_timeout",
+            context_summary=(
+                f"{job.role.replace('_', ' ').title()} exceeded the "
+                f"{settings.max_job_duration_seconds}s timeout. "
+                "Retry may succeed if the provider was temporarily slow."
+            ),
+            offending_output=None,
+            available_actions=["retry", "abort"],
+            downstream_job_indexes=downstream,
+            session=session,
+        )
+
+
 async def _inject_input_contexts(run_id: UUID, session: AsyncSession) -> None:
     """Fill input_context for ready jobs that haven't had it set yet."""
     result = await session.execute(select(Job).where(Job.run_id == run_id))
