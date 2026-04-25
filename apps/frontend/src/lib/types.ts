@@ -1,5 +1,5 @@
-export type RunStatus = "pending" | "running" | "awaiting_human_input" | "awaiting_approval" | "completed" | "failed";
-export type JobStatus = "pending" | "ready" | "running" | "completed" | "failed";
+export type RunStatus = "pending" | "running" | "awaiting_human_input" | "awaiting_approval" | "awaiting_checkpoint" | "completed" | "failed";
+export type JobStatus = "pending" | "ready" | "running" | "completed" | "failed" | "superseded" | "cancelled";
 
 export type SSEEventType =
   | "run_started"
@@ -10,10 +10,46 @@ export type SSEEventType =
   | "job_provider_fallback"
   | "planner_review"
   | "human_input_required"
+  | "checkpoint_required"
   | "run_completed"
   | "run_failed"
   | "ping"
-  | "job_token_warning";
+  | "job_token_warning"
+  | "job_timeout_warning";
+
+export type CheckpointType =
+  | "reviewer_blockers"
+  | "tester_failed"
+  | "parse_error"
+  | "provider_exhausted"
+  | "job_timeout"
+  | "user_stop";
+
+export const STOPPABLE_ROLES = new Set([
+  "planner",
+  "token_inspector",
+  "database_architect",
+  "backend_developer",
+  "frontend_developer",
+]);
+
+export type CheckpointAction =
+  | "retry"
+  | "retry_with_model"
+  | "approve"
+  | "abort";
+
+export interface CheckpointRequiredPayload {
+  run_id: string;
+  job_id: string;
+  job_index: number;
+  role: string;
+  checkpoint_type: CheckpointType;
+  context_summary: string;
+  offending_output: Record<string, unknown> | null;
+  available_actions: CheckpointAction[];
+  downstream_job_indexes: number[];
+}
 
 export type PreferredProvider = "openai" | "gemini" | "anthropic" | "local" | null;
 
@@ -84,6 +120,10 @@ export interface Job {
   estimated_tokens: number | null;
   started_at: string | null;
   completed_at: string | null;
+  // Checkpoint fields (migration 007)
+  checkpoint_reason: string | null;
+  superseded_by: string | null;
+  retry_of: string | null;
 }
 
 export interface CreateRunRequest {
