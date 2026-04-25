@@ -287,7 +287,7 @@ Run (1) ──── (N) Job
 
 **Run** — one user request. Fields: `id`, `task_description`, `routing_mode` (manual/auto_route), `pm_model`, `brainstorm_enabled`, `status` (pending → running → awaiting_approval / awaiting_checkpoint / awaiting_human_input → completed/failed), `created_at`, `completed_at`.
 
-**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed/superseded), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer), `checkpoint_reason` (TEXT NULL — set when a job is paused at a checkpoint: `reviewer_blockers`, `tester_failed`, `parse_error`, `provider_exhausted`, `job_timeout`), `superseded_by` (UUID NULL → jobs.id — FK to the replacement job created when user retries), `retry_of` (UUID NULL → jobs.id — inverse FK; the replacement job points back to its predecessor).
+**Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed/superseded), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer), `checkpoint_reason` (TEXT NULL — set when a job is paused at a checkpoint: `reviewer_blockers`, `tester_failed`, `parse_error`, `provider_exhausted`, `job_timeout`, `user_stop`), `superseded_by` (UUID NULL → jobs.id — FK to the replacement job created when user retries), `retry_of` (UUID NULL → jobs.id — inverse FK; the replacement job points back to its predecessor).
 
 **TokenUsage** — one row written per completed job. Fields: `id`, `job_id` (FK to jobs), `run_id` (FK to runs), `role`, `model`, `complexity` (1–5), `estimated_tokens` (planner's estimate), `actual_tokens` (real count from provider API), `recorded_at`. Indexed on `(run_id)` and `(role, model, complexity)` for the token inspector's GROUP BY queries.
 
@@ -463,7 +463,8 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 | `scheduler_interval_seconds` | `2.0` | Polling frequency |
 | `max_concurrent_jobs` | `5` | Max parallel LLM calls |
 | `context_summarizer_threshold_kb` | `15` | Auto-insert context_summarizer when deps payload exceeds this size |
-| `max_job_duration_seconds` | `300` | Watchdog timeout per job (wired in PR3); configurable per-role via AppSetting |
+| `max_job_duration_seconds` | `1800` | Hard-stop watchdog per job (30-minute safety net). Raised from 300 s now that alert-only warnings are the first line of defence. |
+| `job_timeout_warning_seconds` | `300` | Global fallback for per-role timeout warning threshold. Override per role via AppSetting `timeout_warning_seconds_<role>` (value in seconds). |
 
 ---
 
@@ -509,6 +510,10 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 18. **`parse_error` checkpoint is only raised for non-infrastructure roles** — `planner`, `project_manager`, `token_inspector`, and `context_summarizer` are in `_PARSE_CHECKPOINT_EXCLUDED` and keep the existing raw-output fallback. The planner already has a separate log + recovery path; the inspector is advisory (non-blocking by design).
 
 19. **`_handle_job_timeout` opens a new session — the original session is rolled back** — when `asyncio.wait_for` cancels `execute_job`, SQLAlchemy rolls back the session's pending transaction. Any mid-flight DB writes (e.g. model override written during fallback) are lost. The retried job starts fresh, which is correct. Do not attempt to reuse the original session in the timeout handler.
+
+20. **`_user_stop_requested` set is required to distinguish user-stop `CancelledError` from shutdown `CancelledError` in `dispatch_wrapper`** — both paths raise `asyncio.CancelledError`. Without the set, `dispatch_wrapper` cannot tell them apart: a user stop should raise a `user_stop` checkpoint and leave the job in `running` state temporarily, while a shutdown should reset the job to `ready` so it restarts on the next boot. The stop endpoint adds `job.id` to `_user_stop_requested` before calling `task.cancel()`; the `CancelledError` handler checks the set and branches accordingly. Always populate the set before cancelling the task.
+
+21. **`_timeout_watcher` must read the session and close it before `asyncio.sleep`** — the watcher opens a session, reads `job.role` and the AppSetting threshold, then closes the session before sleeping. If the session were held open across the sleep the connection would be idle in the pool for the entire threshold duration. The `except asyncio.CancelledError: return` guard must come after `asyncio.sleep`, not inside the session block.
 
 ---
 

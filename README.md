@@ -122,6 +122,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | `POST` | `/runs/{id}/checkpoint/{job_index}/retry` | Supersede the paused job and re-run it (body: `{ model?: string }`) |
 | `POST` | `/runs/{id}/checkpoint/{job_index}/abort` | Abort the run |
 | `GET` | `/runs/{id}/jobs` | List jobs for a run |
+| `POST` | `/runs/{id}/jobs/{job_index}/stop` | Stop a running job or intercept a pending/ready one. Body: `{ model?: string }` |
 | `GET` | `/runs/{id}/stream` | SSE stream for live tokens |
 | `POST` | `/context/upload` | Upload a file for RAG indexing |
 | `POST` | `/context/github` | Clone and index a GitHub repo |
@@ -173,6 +174,8 @@ Default assignment by role:
 | `CHROMA_PERSIST_DIR` | `/data/chroma` | Docker volume path; for host dev use `./data/chroma` |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Set at frontend build/dev time |
 | `CONTEXT_SUMMARIZER_THRESHOLD_KB` | `15` | Auto-insert context_summarizer when dependency payload exceeds this size |
+| `MAX_JOB_DURATION_SECONDS` | `1800` | Hard-stop watchdog per job (30-minute safety net). Raises `job_timeout` checkpoint. |
+| `JOB_TIMEOUT_WARNING_SECONDS` | `300` | Global fallback for per-role timeout warning threshold. Override per role via AppSetting `timeout_warning_seconds_<role>`. |
 
 ---
 
