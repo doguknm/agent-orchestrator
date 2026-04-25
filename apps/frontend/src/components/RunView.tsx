@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
-import { Job, Run, SSEEventType, SubtaskSuggestion, ConversationTurn, HumanInputRequiredPayload, TokenBudgetReport } from "@/lib/types";
-import { getJobs, getRun, deleteRun } from "@/lib/api";
+import { Job, Run, SSEEventType, SubtaskSuggestion, ConversationTurn, HumanInputRequiredPayload, TokenBudgetReport, CheckpointRequiredPayload } from "@/lib/types";
+import { getJobs, getRun } from "@/lib/api";
 import { JobCard } from "./JobCard";
 import { SSEStream } from "./SSEStream";
 import { PlannerReview } from "./PlannerReview";
 import { BrainstormChat } from "./BrainstormChat";
+import { CheckpointCard } from "./CheckpointCard";
 
 interface Props {
   runId: string;
@@ -22,6 +23,7 @@ export function RunView({ runId }: Props) {
   const [plannerSuggestions, setPlannerSuggestions] = useState<SubtaskSuggestion[] | null>(null);
   const [tokenBudgetReport, setTokenBudgetReport] = useState<TokenBudgetReport | null | undefined>(undefined);
   const [currentQuestion, setCurrentQuestion] = useState<HumanInputRequiredPayload | null>(null);
+  const [activeCheckpoint, setActiveCheckpoint] = useState<CheckpointRequiredPayload | null>(null);
   const [fallbackMessages, setFallbackMessages] = useState<Record<string, string>>({});
   const [warningsByJob, setWarningsByJob] = useState<Record<string, string>>({});
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -69,6 +71,11 @@ export function RunView({ runId }: Props) {
         const msg = `Estimated ${payload.estimated_tokens} tokens exceeds configured max of ${payload.max_tokens} for ${payload.model}. Job will still run.`;
         setWarningsByJob(prev => ({...prev, [jobId]: msg}));
       }
+      if (type === "job_timeout_warning") {
+        const jobId = payload.job_id as string;
+        const mins = Math.round((payload.threshold_seconds as number) / 60);
+        setWarningsByJob(prev => ({...prev, [jobId]: `${payload.role} has been running for ${mins} min. The job is still running.`}));
+      }
       if (type === "planner_review") {
         setPlannerSuggestions(payload.subtasks as SubtaskSuggestion[]);
         setTokenBudgetReport((payload.token_budget_report as TokenBudgetReport) ?? null);
@@ -76,6 +83,10 @@ export function RunView({ runId }: Props) {
       }
       if (type === "human_input_required") {
         setCurrentQuestion(payload as unknown as HumanInputRequiredPayload);
+        refreshAll();
+      }
+      if (type === "checkpoint_required") {
+        setActiveCheckpoint(payload as unknown as CheckpointRequiredPayload);
         refreshAll();
       }
       if (type === "run_failed") {
@@ -91,6 +102,11 @@ export function RunView({ runId }: Props) {
   function onApproved() {
     setPlannerSuggestions(null);
     setTokenBudgetReport(undefined);
+    refreshAll();
+  }
+
+  function onCheckpointResolved() {
+    setActiveCheckpoint(null);
     refreshAll();
   }
   
@@ -161,8 +177,16 @@ export function RunView({ runId }: Props) {
         />
       )}
 
+      {run?.status === "awaiting_checkpoint" && activeCheckpoint && (
+        <CheckpointCard
+          runId={runId}
+          payload={activeCheckpoint}
+          onResolved={onCheckpointResolved}
+        />
+      )}
+
       {jobs.map((job) => (
-        <JobCard key={job.id} job={job} tokens={tokensByJob[job.id] ?? ""} fallbackMessage={fallbackMessages[job.id]} warningMessage={warningsByJob[job.id]} />
+        <JobCard key={job.id} job={job} runId={runId} tokens={tokensByJob[job.id] ?? ""} fallbackMessage={fallbackMessages[job.id]} warningMessage={warningsByJob[job.id]} onRefresh={refreshAll} />
       ))}
     </div>
   );
