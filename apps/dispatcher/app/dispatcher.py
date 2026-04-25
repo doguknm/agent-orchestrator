@@ -117,6 +117,9 @@ async def _maybe_complete_run(run_id: UUID, session: AsyncSession, run_id_str: s
     terminal = {"completed", "failed", "superseded"}
     if all(j.status in terminal for j in real_jobs):
         run = await session.get(Run, run_id)
+        # Never overwrite a human-gated state — the run is waiting for user input.
+        if run.status in ("awaiting_approval", "awaiting_human_input", "awaiting_checkpoint"):
+            return
         # superseded rows don't count toward the verdict — only live terminal jobs do
         live_jobs = [j for j in real_jobs if j.status != "superseded"]
         run.status = "completed" if live_jobs and all(j.status == "completed" for j in live_jobs) else "failed"
