@@ -109,7 +109,39 @@ export async function getRuns(): Promise<RunSummary[]> {
   return res.json();
 }
 
+export async function approveCheckpoint(runId: string, jobIndex: number): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}/checkpoint/${jobIndex}/approve`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`approveCheckpoint failed: ${res.status}`);
+}
+
+export async function retryCheckpoint(runId: string, jobIndex: number, model?: string): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}/checkpoint/${jobIndex}/retry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: model ?? null }),
+  });
+  if (!res.ok) throw new Error(`retryCheckpoint failed: ${res.status}`);
+}
+
+export async function abortCheckpoint(runId: string, jobIndex: number): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}/checkpoint/${jobIndex}/abort`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`abortCheckpoint failed: ${res.status}`);
+}
+
 export async function deleteRun(runId: string): Promise<void> {
   const res = await fetch(`${BASE}/runs/${runId}`, { method: "DELETE" });
   if (!res.ok) throw new Error(`deleteRun failed: ${res.status}`);
+}
+
+export async function stopJob(runId: string, jobIndex: number, model?: string): Promise<void> {
+  const res = await fetch(`${BASE}/runs/${runId}/jobs/${jobIndex}/stop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: model ?? null }),
+  });
+  if (!res.ok) throw new Error(`stopJob failed: ${res.status}`);
 }
