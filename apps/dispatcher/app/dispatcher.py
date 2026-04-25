@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from datetime import datetime, timezone
@@ -27,6 +28,10 @@ LARGE_OUTPUT_ROLES = {"planner", "project_manager", "solution_designer", "databa
 
 _TESTER_ROLES = frozenset({"unit_tester", "integration_tester"})
 _PARSE_CHECKPOINT_EXCLUDED = frozenset({"planner", "project_manager", "token_inspector", "context_summarizer"})
+STOPPABLE_ROLES = frozenset({
+    "planner", "token_inspector", "database_architect",
+    "backend_developer", "frontend_developer",
+})
 
 def _read_frontmatter_model(agent_path: str) -> str | None:
     import re
@@ -667,6 +672,56 @@ async def _handle_job_timeout(job_id: UUID) -> None:
             downstream_job_indexes=downstream,
             session=session,
         )
+
+
+async def _handle_user_stop(job_id: UUID) -> None:
+    """Raise a user_stop checkpoint after dispatch_wrapper catches CancelledError from user request."""
+    async with AsyncSessionLocal() as session:
+        job = await session.get(Job, job_id)
+        if job is None or job.checkpoint_reason is not None or job.status in ("completed", "failed", "superseded"):
+            return
+        result = await session.execute(select(Job).where(Job.run_id == job.run_id))
+        downstream = [
+            j.index for j in result.scalars().all()
+            if job.index in (j.depends_on or []) and j.status in ("pending", "ready")
+        ]
+        log.info(
+            f"[USER_STOP ] run={str(job.run_id)} job={str(job_id)} role={job.role} — user requested stop"
+        )
+        await raise_checkpoint(
+            job=job,
+            checkpoint_type="user_stop",
+            context_summary=(
+                f"{job.role.replace('_', ' ').title()} was stopped by the user. "
+                "Retry to re-run it or abort the run."
+            ),
+            offending_output=None,
+            available_actions=["retry", "abort"],
+            downstream_job_indexes=downstream,
+            session=session,
+        )
+
+
+async def _timeout_watcher(job_id: UUID) -> None:
+    """Emit a job_timeout_warning SSE when a job exceeds its per-role warning threshold."""
+    async with AsyncSessionLocal() as session:
+        job = await session.get(Job, job_id)
+        if job is None:
+            return
+        role = job.role
+        run_id = job.run_id
+        threshold_key = f"timeout_warning_seconds_{role}"
+        setting = await session.get(AppSetting, threshold_key)
+        threshold = int(setting.value) if setting else settings.job_timeout_warning_seconds
+    try:
+        await asyncio.sleep(threshold)
+    except asyncio.CancelledError:
+        return
+    await sse_manager.publish(str(run_id), "job_timeout_warning", {
+        "job_id": str(job_id),
+        "role": role,
+        "threshold_seconds": threshold,
+    })
 
 
 async def _inject_input_contexts(run_id: UUID, session: AsyncSession) -> None:
