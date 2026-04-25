@@ -20,6 +20,8 @@ from app.routes.settings import _build_effective_settings
 from providers.registry import build_registry
 
 _scheduler_task: asyncio.Task | None = None
+_running_tasks: dict = {}       # job_id (UUID) → asyncio.Task
+_user_stop_requested: set = set()  # job_ids explicitly stopped by the user
 
 
 @asynccontextmanager
@@ -27,29 +29,43 @@ async def lifespan(app: FastAPI):
     async with AsyncSessionLocal() as session:
         effective = await _build_effective_settings(session)
         app.state.provider_registry = build_registry(effective)
-    
-    from app.dispatcher import execute_job, _handle_job_timeout
+
+    from app.dispatcher import execute_job, _handle_job_timeout, _handle_user_stop, _timeout_watcher
 
     async def dispatch_wrapper(job_id):
         _timed_out = False
-        async with AsyncSessionLocal() as session:
-            try:
-                await asyncio.wait_for(
-                    execute_job(job_id, session),
-                    timeout=settings.max_job_duration_seconds,
-                )
-            except asyncio.TimeoutError:
-                _timed_out = True
-            except asyncio.CancelledError:
-                # Graceful shutdown: reset job to "ready" so it restarts on next boot.
-                async with AsyncSessionLocal() as s:
-                    job = await s.get(Job, job_id)
-                    if job and job.status == "running":
-                        job.status = "ready"
-                        await s.commit()
-                raise
+        _user_stopped = False
+        _running_tasks[job_id] = asyncio.current_task()
+        watcher_task = asyncio.create_task(_timeout_watcher(job_id))
+        try:
+            async with AsyncSessionLocal() as session:
+                try:
+                    await asyncio.wait_for(
+                        execute_job(job_id, session),
+                        timeout=settings.max_job_duration_seconds,
+                    )
+                except asyncio.TimeoutError:
+                    _timed_out = True
+                except asyncio.CancelledError:
+                    if job_id in _user_stop_requested:
+                        # User explicitly stopped this job — don't reset to ready, don't re-raise.
+                        _user_stop_requested.discard(job_id)
+                        _user_stopped = True
+                    else:
+                        # Graceful shutdown: reset job to "ready" so it restarts on next boot.
+                        async with AsyncSessionLocal() as s:
+                            job = await s.get(Job, job_id)
+                            if job and job.status == "running":
+                                job.status = "ready"
+                                await s.commit()
+                        raise
+        finally:
+            _running_tasks.pop(job_id, None)
+            watcher_task.cancel()
         if _timed_out:
             await _handle_job_timeout(job_id)
+        elif _user_stopped:
+            await _handle_user_stop(job_id)
 
     global _scheduler_task
     _scheduler_task = asyncio.create_task(scheduler_loop(engine, dispatch_wrapper))
