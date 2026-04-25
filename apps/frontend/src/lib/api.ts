@@ -137,6 +137,21 @@ export async function deleteRun(runId: string): Promise<void> {
   if (!res.ok) throw new Error(`deleteRun failed: ${res.status}`);
 }
 
+export async function getSettings(): Promise<Record<string, string>> {
+  const res = await fetch(`${BASE}/settings`);
+  if (!res.ok) throw new Error(`getSettings failed: ${res.status}`);
+  return res.json();
+}
+
+export async function saveSetting(key: string, value: string | null): Promise<void> {
+  const res = await fetch(`${BASE}/settings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, value }),
+  });
+  if (!res.ok) throw new Error(`saveSetting failed: ${res.status}`);
+}
+
 export async function stopJob(runId: string, jobIndex: number, model?: string): Promise<void> {
   const res = await fetch(`${BASE}/runs/${runId}/jobs/${jobIndex}/stop`, {
     method: "POST",
