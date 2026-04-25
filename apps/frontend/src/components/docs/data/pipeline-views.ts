@@ -31,7 +31,7 @@ function e(id: string, source: string, target: string, label?: string): Edge {
     target,
     label,
     type: "smoothstep",
-    style: { stroke: "hsl(var(--border))", strokeWidth: 1.5 },
+    style: { stroke: "rgba(255,255,255,0.6)", strokeWidth: 1.5 },
     labelStyle: { fill: "hsl(var(--muted-foreground))", fontSize: 10 },
   }
 }
@@ -46,7 +46,7 @@ function dash(id: string, source: string, target: string, label?: string): Edge 
     type: "smoothstep",
     animated: true,
     style: {
-      stroke: "hsl(var(--muted-foreground))",
+      stroke: "rgba(255,255,255,0.4)",
       strokeWidth: 1,
       strokeDasharray: "5 4",
       opacity: 0.6,
@@ -65,11 +65,13 @@ function dash(id: string, source: string, target: string, label?: string): Edge 
 // Row 5  Unit Tester (col 1)       Integration Tester (col 3)
 // Row 6  Debugger
 // Row 7  BE Reviewer (col 1)       FE Reviewer (col 3)
-// Row 8  DevOps
-// Row 9  Docs Writer  (optional)
-// Row 10 Completed
+// Row 8  Checkpoint Gate           (pause — reviewer_blockers gate)
+// Row 9  DevOps
+// Row 10 Docs Writer  (optional)
+// Row 11 Completed
 //
-// Dashed edges: reviewer → developer (revision pass), testers → debugger (if fail)
+// Dashed edges: reviewer → developer (revision pass), testers → debugger (if fail),
+//               reviewers → checkpoint gate (if 2nd-pass blocked)
 
 const manualNodes: Node<PipelineNodeData>[] = [
   n("user",               2, 0,  { label: "User",                sublabel: "Submits task",            nodeStyle: "user" }),
@@ -84,9 +86,10 @@ const manualNodes: Node<PipelineNodeData>[] = [
   n("debugger",           2, 6,  { label: "Debugger",            sublabel: "if tests fail",           agentType: "support" }),
   n("reviewer_be",        1, 7,  { label: "Backend Reviewer",    sublabel: "openai/gpt-4o",           agentType: "reviewer" }),
   n("reviewer_fe",        3, 7,  { label: "Frontend Reviewer",   sublabel: "openai/gpt-4o",           agentType: "reviewer" }),
-  n("devops",             2, 8,  { label: "DevOps",              sublabel: "openai/gpt-4o-mini",      agentType: "developer" }),
-  n("doc_writer",         2, 9,  { label: "Docs Writer",         sublabel: "optional final node",     agentType: "support" }),
-  n("completion",         2, 10, { label: "Completed",           nodeStyle: "completion" }),
+  n("checkpoint_gate",    2, 8,  { label: "Checkpoint Gate",     sublabel: "if 2nd-pass blocked",     nodeStyle: "pause" }),
+  n("devops",             2, 9,  { label: "DevOps",              sublabel: "openai/gpt-4o-mini",      agentType: "developer" }),
+  n("doc_writer",         2, 10, { label: "Docs Writer",         sublabel: "optional final node",     agentType: "support" }),
+  n("completion",         2, 11, { label: "Completed",           nodeStyle: "completion" }),
 ]
 
 const manualEdges: Edge[] = [
@@ -100,12 +103,14 @@ const manualEdges: Edge[] = [
   e("be-it",   "be_dev",           "int_tester"),
   e("fe-ut",   "fe_dev",           "unit_tester"),
   e("fe-it",   "fe_dev",           "int_tester"),
-  dash("ut-dbg","unit_tester",     "debugger",     "if fail"),
-  dash("it-dbg","int_tester",      "debugger",     "if fail"),
+  dash("ut-dbg","unit_tester",     "debugger",          "if fail"),
+  dash("it-dbg","int_tester",      "debugger",          "if fail"),
   e("be-rb",   "be_dev",           "reviewer_be"),
   e("fe-rf",   "fe_dev",           "reviewer_fe"),
-  dash("rb-rev","reviewer_be",     "be_dev",       "↩ revision pass"),
-  dash("rf-rev","reviewer_fe",     "fe_dev",       "↩ revision pass"),
+  dash("rb-rev","reviewer_be",     "be_dev",            "↩ revision pass"),
+  dash("rf-rev","reviewer_fe",     "fe_dev",            "↩ revision pass"),
+  dash("rb-cp", "reviewer_be",     "checkpoint_gate",   "reviewer_blockers"),
+  dash("rf-cp", "reviewer_fe",     "checkpoint_gate",   "reviewer_blockers"),
   e("be-dv",   "be_dev",           "devops"),
   e("fe-dv",   "fe_dev",           "devops"),
   e("dv-dw",   "devops",           "doc_writer"),
@@ -117,8 +122,8 @@ const manualEdges: Edge[] = [
 
 // ─── Auto-Route View ─────────────────────────────────────────────────────────
 //
-// Rows 0-3: User → Planner → Awaiting Approval → User Approves
-// Then same as manual shifted +4 rows
+// Rows 0-3: User → Planner → Token Inspector → Awaiting Approval → User Approves
+// Then same as manual shifted +5 rows (checkpoint gate at row 11)
 
 const autoRouteNodes: Node<PipelineNodeData>[] = [
   n("user",               2, 0,  { label: "User",                sublabel: "Submits task",              nodeStyle: "user" }),
@@ -135,17 +140,18 @@ const autoRouteNodes: Node<PipelineNodeData>[] = [
   n("debugger",           2, 9,  { label: "Debugger",            sublabel: "if tests fail",             agentType: "support" }),
   n("reviewer_be",        1, 10, { label: "Backend Reviewer",    sublabel: "openai/gpt-4o",             agentType: "reviewer" }),
   n("reviewer_fe",        3, 10, { label: "Frontend Reviewer",   sublabel: "openai/gpt-4o",             agentType: "reviewer" }),
-  n("devops",             2, 11, { label: "DevOps",              sublabel: "openai/gpt-4o-mini",        agentType: "developer" }),
-  n("doc_writer",         2, 12, { label: "Docs Writer",         sublabel: "optional final node",       agentType: "support" }),
-  n("completion",         2, 13, { label: "Completed",           nodeStyle: "completion" }),
+  n("checkpoint_gate",    2, 11, { label: "Checkpoint Gate",     sublabel: "if 2nd-pass blocked",       nodeStyle: "pause" }),
+  n("devops",             2, 12, { label: "DevOps",              sublabel: "openai/gpt-4o-mini",        agentType: "developer" }),
+  n("doc_writer",         2, 13, { label: "Docs Writer",         sublabel: "optional final node",       agentType: "support" }),
+  n("completion",         2, 14, { label: "Completed",           nodeStyle: "completion" }),
 ]
 
 const autoRouteEdges: Edge[] = [
   e("u-pl",    "user",             "planner"),
-  e("pl-ti",   "planner",          "token_inspector", "suggests models"),
-  e("ti-aa",   "token_inspector",  "await_approval",  "budget report"),
+  e("pl-ti",   "planner",          "token_inspector",   "suggests models"),
+  e("ti-aa",   "token_inspector",  "await_approval",    "budget report"),
   e("aa-ua",   "await_approval",   "user_approves"),
-  e("ua-sd",   "user_approves",    "solution_designer","confirmed"),
+  e("ua-sd",   "user_approves",    "solution_designer", "confirmed"),
   e("sd-db",   "solution_designer","db_architect"),
   e("sd-fe",   "solution_designer","fe_dev"),
   e("db-be",   "db_architect",     "be_dev"),
@@ -153,12 +159,14 @@ const autoRouteEdges: Edge[] = [
   e("be-it",   "be_dev",           "int_tester"),
   e("fe-ut",   "fe_dev",           "unit_tester"),
   e("fe-it",   "fe_dev",           "int_tester"),
-  dash("ut-dbg","unit_tester",     "debugger",        "if fail"),
-  dash("it-dbg","int_tester",      "debugger",        "if fail"),
+  dash("ut-dbg","unit_tester",     "debugger",          "if fail"),
+  dash("it-dbg","int_tester",      "debugger",          "if fail"),
   e("be-rb",   "be_dev",           "reviewer_be"),
   e("fe-rf",   "fe_dev",           "reviewer_fe"),
-  dash("rb-rev","reviewer_be",     "be_dev",          "↩ revision pass"),
-  dash("rf-rev","reviewer_fe",     "fe_dev",          "↩ revision pass"),
+  dash("rb-rev","reviewer_be",     "be_dev",            "↩ revision pass"),
+  dash("rf-rev","reviewer_fe",     "fe_dev",            "↩ revision pass"),
+  dash("rb-cp", "reviewer_be",     "checkpoint_gate",   "reviewer_blockers"),
+  dash("rf-cp", "reviewer_fe",     "checkpoint_gate",   "reviewer_blockers"),
   e("be-dv",   "be_dev",           "devops"),
   e("fe-dv",   "fe_dev",           "devops"),
   e("dv-dw",   "devops",           "doc_writer"),
@@ -171,7 +179,7 @@ const autoRouteEdges: Edge[] = [
 // ─── Brainstorm View ──────────────────────────────────────────────────────────
 //
 // Rows 0-4: User → PM → Multi-turn Q&A ↔ User → Planner
-// Then same as manual shifted +5 rows
+// Then same as manual shifted +5 rows (checkpoint gate at row 11)
 
 const brainstormNodes: Node<PipelineNodeData>[] = [
   n("user",               2, 0,  { label: "User",                sublabel: "Submits task",              nodeStyle: "user" }),
@@ -188,17 +196,18 @@ const brainstormNodes: Node<PipelineNodeData>[] = [
   n("debugger",           2, 9,  { label: "Debugger",            sublabel: "if tests fail",             agentType: "support" }),
   n("reviewer_be",        1, 10, { label: "Backend Reviewer",    sublabel: "openai/gpt-4o",             agentType: "reviewer" }),
   n("reviewer_fe",        3, 10, { label: "Frontend Reviewer",   sublabel: "openai/gpt-4o",             agentType: "reviewer" }),
-  n("devops",             2, 11, { label: "DevOps",              sublabel: "openai/gpt-4o-mini",        agentType: "developer" }),
-  n("doc_writer",         2, 12, { label: "Docs Writer",         sublabel: "optional final node",       agentType: "support" }),
-  n("completion",         2, 13, { label: "Completed",           nodeStyle: "completion" }),
+  n("checkpoint_gate",    2, 11, { label: "Checkpoint Gate",     sublabel: "if 2nd-pass blocked",       nodeStyle: "pause" }),
+  n("devops",             2, 12, { label: "DevOps",              sublabel: "openai/gpt-4o-mini",        agentType: "developer" }),
+  n("doc_writer",         2, 13, { label: "Docs Writer",         sublabel: "optional final node",       agentType: "support" }),
+  n("completion",         2, 14, { label: "Completed",           nodeStyle: "completion" }),
 ]
 
 const brainstormEdges: Edge[] = [
   e("u-pm",    "user",             "proj_mgr"),
-  e("pm-mt",   "proj_mgr",         "multi_turn",      "generates question"),
+  e("pm-mt",   "proj_mgr",         "multi_turn",        "generates question"),
   e("mt-ur",   "multi_turn",       "user_reply"),
-  e("ur-pm",   "user_reply",       "proj_mgr",        "answer feeds back"),
-  e("pm-pl",   "proj_mgr",         "planner",         "produces brief"),
+  e("ur-pm",   "user_reply",       "proj_mgr",          "answer feeds back"),
+  e("pm-pl",   "proj_mgr",         "planner",           "produces brief"),
   e("pl-sd",   "planner",          "solution_designer"),
   e("sd-db",   "solution_designer","db_architect"),
   e("sd-fe",   "solution_designer","fe_dev"),
@@ -207,12 +216,14 @@ const brainstormEdges: Edge[] = [
   e("be-it",   "be_dev",           "int_tester"),
   e("fe-ut",   "fe_dev",           "unit_tester"),
   e("fe-it",   "fe_dev",           "int_tester"),
-  dash("ut-dbg","unit_tester",     "debugger",        "if fail"),
-  dash("it-dbg","int_tester",      "debugger",        "if fail"),
+  dash("ut-dbg","unit_tester",     "debugger",          "if fail"),
+  dash("it-dbg","int_tester",      "debugger",          "if fail"),
   e("be-rb",   "be_dev",           "reviewer_be"),
   e("fe-rf",   "fe_dev",           "reviewer_fe"),
-  dash("rb-rev","reviewer_be",     "be_dev",          "↩ revision pass"),
-  dash("rf-rev","reviewer_fe",     "fe_dev",          "↩ revision pass"),
+  dash("rb-rev","reviewer_be",     "be_dev",            "↩ revision pass"),
+  dash("rf-rev","reviewer_fe",     "fe_dev",            "↩ revision pass"),
+  dash("rb-cp", "reviewer_be",     "checkpoint_gate",   "reviewer_blockers"),
+  dash("rf-cp", "reviewer_fe",     "checkpoint_gate",   "reviewer_blockers"),
   e("be-dv",   "be_dev",           "devops"),
   e("fe-dv",   "fe_dev",           "devops"),
   e("dv-dw",   "devops",           "doc_writer"),

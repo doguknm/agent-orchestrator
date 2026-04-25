@@ -6,6 +6,52 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-04-25",
+    title: "Human-in-the-loop Checkpoints",
+    items: [
+      {
+        tag: "new",
+        text: "awaiting_checkpoint run status — a run pauses in this state when the dispatcher raises a checkpoint. The user must approve, retry, or abort before the pipeline can continue.",
+      },
+      {
+        tag: "new",
+        text: "5 checkpoint types: reviewer_blockers (2nd-pass reviewer still has blockers), tester_failed (test job raised an exception with no debugger in the DAG), parse_error (JSON extraction failed for a non-infrastructure role), provider_exhausted (all configured LLM providers failed), job_timeout (job exceeded max_job_duration_seconds watchdog).",
+      },
+      {
+        tag: "new",
+        text: "3 checkpoint API endpoints: POST /runs/{id}/checkpoint/{job_index}/approve (resume pipeline), POST /runs/{id}/checkpoint/{job_index}/retry (supersede the paused job and re-run it, optional body: { model }), POST /runs/{id}/checkpoint/{job_index}/abort (fail the run).",
+      },
+      {
+        tag: "new",
+        text: "CheckpointCard UI component — renders on RunView when run.status === awaiting_checkpoint. Shows checkpoint type, context summary, offending output (collapsible), and action buttons. reviewer_blockers and tester_failed offer Retry / Approve & continue / Abort; provider_exhausted adds a model selector for retry_with_model.",
+      },
+      {
+        tag: "new",
+        text: "Job fields checkpoint_reason (TEXT NULL), superseded_by (UUID FK), retry_of (UUID FK) — added by DB migration 007. checkpoint_reason records which gate paused the job; superseded_by and retry_of link old and new job rows after a retry.",
+      },
+      {
+        tag: "new",
+        text: "max_job_duration_seconds config setting (default 300s) — watchdog timeout per job. When exceeded, asyncio.wait_for cancels execute_job and _handle_job_timeout raises a job_timeout checkpoint.",
+      },
+      {
+        tag: "new",
+        text: "Log tags: [CHECKPOINT] (run paused or resolved), [RETRY     ] (new job row created on retry), [SUPERSEDE ] (old job row marked superseded), [WATCHDOG  ] (job exceeded timeout).",
+      },
+      {
+        tag: "changed",
+        text: "Reviewer 2nd-pass: when the revision-pass reviewer (revision_count=1, retry_of=None) still returns request_changes, the run now pauses with a reviewer_blockers checkpoint instead of silently continuing. The retry_of guard prevents infinite checkpoint loops when the user retries.",
+      },
+      {
+        tag: "changed",
+        text: "Tester failure handling: when unit_tester or integration_tester raises an unhandled exception and no active debugger job exists in the DAG, the run now pauses with a tester_failed checkpoint instead of immediately marking the run failed.",
+      },
+      {
+        tag: "changed",
+        text: "RunSidebar: amber pulse dot now shown for awaiting_checkpoint runs (same urgency indicator as awaiting_approval).",
+      },
+    ],
+  },
+  {
     date: "2026-04-24",
     title: "Token Inspector",
     items: [
