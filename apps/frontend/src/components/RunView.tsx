@@ -49,6 +49,36 @@ export function RunView({ runId }: Props) {
     refreshAll();
   }, [runId, refreshAll]);
 
+  // Recover planner review state from job outputs when SSE event was missed (page load / refresh).
+  useEffect(() => {
+    if (run?.status !== "awaiting_approval" || plannerSuggestions !== null || jobs.length === 0) return;
+
+    const plannerJob = jobs.find(j => j.role === "planner" && j.status === "completed");
+    const inspectorJob = jobs.find(j => j.role === "token_inspector" && j.status === "completed");
+
+    if (!plannerJob?.output) return;
+    const out = plannerJob.output as Record<string, unknown>;
+    if (out.type !== "subtask_list" || !Array.isArray(out.subtasks)) return;
+
+    const subtasks = (out.subtasks as Array<Record<string, unknown>>).map((st) => ({
+      index: st.index as number,
+      role: st.role as string,
+      description: st.description as string,
+      suggested_model: (st.model as string) ?? "",
+      complexity: (st.complexity as number) ?? null,
+      estimated_tokens: (st.estimated_tokens as number) ?? null,
+      depends_on: (st.depends_on as number[]) ?? [],
+    })) as SubtaskSuggestion[];
+
+    setPlannerSuggestions(subtasks);
+
+    if (inspectorJob?.output) {
+      const iOut = inspectorJob.output as Record<string, unknown>;
+      setTokenBudgetReport(iOut.type === "token_budget_report" ? iOut as unknown as TokenBudgetReport : null);
+    } else {
+      setTokenBudgetReport(null);
+    }
+  }, [run?.status, plannerSuggestions, jobs]);
 
   const handleSSEEvent = useCallback(
     (type: SSEEventType, payload: Record<string, unknown>) => {
