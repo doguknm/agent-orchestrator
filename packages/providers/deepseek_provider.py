@@ -46,7 +46,7 @@ class DeepSeekProvider(Provider):
                     log.warning(f"[TOKEN_ERR ] run={run_id} job={job_id} deepseek token count unavailable: {exc!r}")
                     result = TokenResult(input_tokens=0, output_tokens=0)
             duration_ms = int((time.perf_counter() - t0) * 1000)
-            log.info(f"[LLM_END   ] run={run_id} job={job_id} provider=deepseek model={model} duration_ms={duration_ms} input={result.input_tokens} output={result.output_tokens} cache_read={result.cache_read_tokens}")
+            log.info(f"[LLM_END   ] run={run_id} job={job_id} provider=deepseek model={model} duration_ms={duration_ms} input={result.input_tokens} output={result.output_tokens}")
             return result
         except Exception as exc:
             duration_ms = int((time.perf_counter() - t0) * 1000)
