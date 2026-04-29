@@ -18,10 +18,12 @@ from app.checkpoints import raise_checkpoint
 from prompts.prompt_builder import build_prompt
 
 FALLBACK_CHAIN = {
-    "openai":    ["gemini", "anthropic"],
-    "gemini":    ["openai", "anthropic"],
-    "anthropic": ["openai", "gemini"],
-    "ollama":    ["openai"],
+    "openai":       ["gemini", "anthropic"],
+    "gemini":       ["openai", "anthropic"],
+    "anthropic":    ["openai", "gemini"],
+    "ollama":       ["openai"],
+    "deepseek":     ["openai", "gemini"],
+    "ollama-cloud": ["openai"],
 }
 
 LARGE_OUTPUT_ROLES = {"planner", "project_manager", "solution_designer", "database_architect"}

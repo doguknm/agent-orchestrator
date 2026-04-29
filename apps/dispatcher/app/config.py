@@ -6,6 +6,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     openai_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    ollama_cloud_api_key: str = ""
+    ollama_cloud_base_url: str = "https://ollama.com/v1"
     chroma_persist_dir: str = "/data/chroma"
     agents_dir: str = "packages/agents"
     scheduler_interval_seconds: float = 2.0
