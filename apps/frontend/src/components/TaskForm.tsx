@@ -113,6 +113,26 @@ const PROVIDER_ROLE_DEFAULTS: Record<string, Record<string, string>> = {
   },
 };
 
+// Fix 1: Move label to provider ID mapping to module scope
+const LABEL_TO_PROVIDER_ID: Record<string, string> = {
+  "OpenAI": "openai",
+  "Gemini": "gemini",
+  "Anthropic": "anthropic",
+  "Local (Ollama)": "local",
+  "DeepSeek": "deepseek",
+  "Ollama Cloud": "ollama-cloud",
+};
+
+// Fix 2: Provider display names for auto-route buttons
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  openai: "OpenAI",
+  gemini: "Gemini",
+  anthropic: "Anthropic",
+  local: "Local",
+  deepseek: "DeepSeek",
+  "ollama-cloud": "Ollama Cloud",
+};
+
 interface Props {
   onRunCreated: (runId: string) => void;
 }
@@ -210,14 +230,6 @@ export function TaskForm({ onRunCreated }: Props) {
               <SelectContent>
                 {/* Change 1: lookup map for provider ID — handles "Ollama Cloud" → "ollama-cloud" */}
                 {MODEL_GROUPS.map((group) => {
-                  const LABEL_TO_PROVIDER_ID: Record<string, string> = {
-                    "OpenAI": "openai",
-                    "Gemini": "gemini",
-                    "Anthropic": "anthropic",
-                    "Local (Ollama)": "local",
-                    "DeepSeek": "deepseek",
-                    "Ollama Cloud": "ollama-cloud",
-                  };
                   const providerId = LABEL_TO_PROVIDER_ID[group.label] ?? group.label.toLowerCase();
                   const provider = providerMap?.get(providerId);
                   const isConfigured = provider?.is_configured ?? false;
@@ -356,7 +368,7 @@ export function TaskForm({ onRunCreated }: Props) {
                         disabled={!isConfigured}
                         title={!isConfigured ? `${p} is not configured` : undefined}
                     >
-                        {p === null ? "Auto" : p.charAt(0).toUpperCase() + p.slice(1)}
+                        {p === null ? "Auto" : PROVIDER_DISPLAY_NAMES[p] ?? (p.charAt(0).toUpperCase() + p.slice(1))}
                     </Button>
                 );
               })}
