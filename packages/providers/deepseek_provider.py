@@ -6,8 +6,9 @@ import logging
 log = logging.getLogger(__name__)
 
 class DeepSeekProvider(Provider):
-    def __init__(self, api_key: str | None):
+    def __init__(self, api_key: str | None, base_url: str = "https://api.deepseek.com"):
         self._api_key = api_key
+        self._base_url = base_url
 
     @property
     def info(self) -> ProviderInfo:
@@ -28,7 +29,7 @@ class DeepSeekProvider(Provider):
         log.info(f"[LLM_START ] run={run_id} job={job_id} provider=deepseek model={model} prompt_chars={len(prompt)}")
         t0 = time.perf_counter()
         try:
-            client = AsyncOpenAI(api_key=self._api_key, base_url="https://api.deepseek.com")
+            client = AsyncOpenAI(api_key=self._api_key, base_url=self._base_url)
             async with client.chat.completions.stream(
                 model=model,
                 messages=[{"role": "user", "content": prompt}],

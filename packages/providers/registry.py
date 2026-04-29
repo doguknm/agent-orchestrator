@@ -13,6 +13,6 @@ def build_registry(settings: Any) -> ProviderRegistry:
     registry.register(AnthropicProvider(settings.anthropic_api_key))
     registry.register(GeminiProvider(settings.gemini_api_key))
     registry.register(OllamaProvider(settings.ollama_base_url))
-    registry.register(DeepSeekProvider(settings.deepseek_api_key))
+    registry.register(DeepSeekProvider(settings.deepseek_api_key, settings.deepseek_base_url))
     registry.register(OllamaCloudProvider(settings.ollama_cloud_api_key, settings.ollama_cloud_base_url))
     return registry
