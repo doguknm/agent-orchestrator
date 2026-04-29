@@ -18,9 +18,6 @@ import { CreateRunRequest, PreferredProvider } from "@/lib/types";
 import { useProviders } from "@/lib/useProviders";
 import { MODEL_GROUPS } from "@/lib/models";
 
-const PM_MODELS = MODEL_GROUPS.flatMap((g) => g.models);
-const ALL_MODELS = PM_MODELS;
-
 const AGENTS: { role: string; label: string; description: string; defaultProvider: string; defaultModel: string }[] = [
   {
     role: "solution_designer",
@@ -152,8 +149,9 @@ export function TaskForm({ onRunCreated }: Props) {
 
   function isProviderConfigured(modelId: string): boolean {
     const prefix = modelId.split("/")[0];
-    // claude-* models belong to "anthropic"
-    const providerId = prefix.startsWith("claude-") ? "anthropic" : prefix;
+    let providerId = prefix;
+    if (prefix.startsWith("claude-")) providerId = "anthropic";
+    else if (prefix === "ollama") providerId = "local";
     return providerMap?.get(providerId)?.is_configured ?? false;
   }
 
