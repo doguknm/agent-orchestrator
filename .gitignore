@@ -9,3 +9,5 @@ dist/
 *.egg-info/
 .venv/
 chroma_data/
+logs/*.log
+.worktrees/
