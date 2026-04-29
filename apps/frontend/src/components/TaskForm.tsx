@@ -216,7 +216,7 @@ export function TaskForm({ onRunCreated }: Props) {
           Project Manager
         </h3>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="pm-model">Model</Label>
+          <Label htmlFor="pm-model">Project Manager Model</Label>
           <Select value={isProviderConfigured(pmModel) ? pmModel : ""}            onValueChange={(v) => {
                 if (v) {
                   setPmModel(v);
