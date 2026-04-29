@@ -51,7 +51,7 @@ export interface CheckpointRequiredPayload {
   downstream_job_indexes: number[];
 }
 
-export type PreferredProvider = "openai" | "gemini" | "anthropic" | "local" | null;
+export type PreferredProvider = "openai" | "gemini" | "anthropic" | "local" | "deepseek" | "ollama-cloud" | null;
 
 export interface SubtaskSuggestion {
   index: number;
