@@ -1,11 +1,13 @@
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4, UUID
-from sqlmodel import SQLModel, Field, Column
-from sqlalchemy import JSON
+import uuid
+from sqlmodel import SQLModel, Field
+from sqlalchemy import Column, JSON, UniqueConstraint
+
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 class Run(SQLModel, table=True):
     __tablename__ = "runs"
@@ -17,6 +19,9 @@ class Run(SQLModel, table=True):
     status: str = "pending"
     created_at: datetime = Field(default_factory=_now)
     completed_at: datetime | None = None
+    preferred_provider: str | None = None
+    agent_models: dict[str, str] | None = Field(default=None, sa_column=Column(JSON))
+    brainstorm_history: list | None = Field(default=None, sa_column=Column(JSON))
 
 class Job(SQLModel, table=True):
     __tablename__ = "jobs"
@@ -32,8 +37,14 @@ class Job(SQLModel, table=True):
     output: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     complexity: int | None = None
     estimated_tokens: int | None = None
+    revision_count: int = 0
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    actual_tokens: int | None = None
+    # Checkpoint fields (migration 007)
+    checkpoint_reason: str | None = None          # why the job is paused
+    superseded_by: UUID | None = Field(default=None, foreign_key="jobs.id")  # FK → newer Job
+    retry_of: UUID | None = Field(default=None, foreign_key="jobs.id")       # FK → older Job
 
 class SSEEvent(SQLModel, table=True):
     __tablename__ = "sse_events"
@@ -51,3 +62,19 @@ class ContextSource(SQLModel, table=True):
     source_type: str
     source_path: str
     indexed_at: datetime | None = None
+
+class AppSetting(SQLModel, table=True):
+    __tablename__ = "app_settings"
+    key: str = Field(primary_key=True, max_length=50)
+    value: str
+    updated_at: datetime = Field(default_factory=_now)
+
+class UnknownModelStat(SQLModel, table=True):
+    __tablename__ = "unknown_model_stats"
+    __table_args__ = (UniqueConstraint("model_string", "client_id", name="uq_unknown_model_stats_model_client"),)
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    model_string: str
+    client_id: str
+    request_count: int = Field(default=1)
+    first_seen: datetime = Field(default_factory=_now)
+    last_seen: datetime = Field(default_factory=_now)

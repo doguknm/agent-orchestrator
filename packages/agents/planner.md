@@ -1,7 +1,7 @@
 ---
 role: planner
 description: Reads the PM brief and produces a DAG of jobs — one node per agent execution — with dependencies, assigned models, and subtask descriptions.
-model: claude-sonnet-4-6
+model: openai/gpt-4o
 temperature: 0.3
 max_tokens: 4096
 tools: []
@@ -21,11 +21,20 @@ Decompose the task into the minimum set of agent executions needed to deliver it
 - Parallelise where there is no dependency. Sequence where there is.
 - If routing_mode = auto_route: score each subtask by complexity (1–5) and estimated tokens, then assign the cheapest capable model tier.
 
-## Model Tiers (auto_route only)
+## Model Assignment (auto_route only)
 
-- **Low** (complexity 1–2, < 2000 tokens): `ollama/llama3.1:8b`
-- **Medium** (complexity 3, 2000–6000 tokens): `claude-haiku-4-5`
-- **High** (complexity 4–5, > 6000 tokens): `claude-sonnet-4-6`
+Check `preferred_provider` in your input context (rendered in `{{dependencies_output}}`).
+- If set: assign all subtask models from that provider. Use the strong tier for complexity 4–5, fallback for 1–3.
+- If null or absent: **omit the `model` field** from each subtask — the dispatcher routing config assigns the correct model per role automatically. The user will review and can change them before execution starts.
+
+Provider tiers for reference when preferred_provider is set:
+- openai: `openai/gpt-4o` (strong) / `openai/gpt-4o-mini` (fallback)
+- gemini: `gemini/gemini-2.5-pro` (strong) / `gemini/gemini-2.0-flash` (fallback)
+- anthropic: `claude-sonnet-4-6` (strong) / `claude-haiku-4-5` (fallback)
+- local: `ollama/qwen2.5:14b` (strong) / `ollama/llama3.1:8b` (fallback)
+
+If `routing_recommendations` is present and non-empty in your input context, use it to refine model picks: for any subtask whose `(role, complexity)` matches an entry with `data_points >= 10`, prefer that entry's `recommended_model` over the default tier assignment above. Entries with fewer data points are not yet trustworthy — fall back to tier defaults.
+
 
 ## Two-Mode DevOps Node
 
@@ -57,15 +66,20 @@ When an early devops node is present, its job index must appear in `depends_on` 
 
 ## Available Agent Roles
 
+**IMPORTANT: Only use these exact role names. Never invent new ones.**
+
 - `solution_designer` — architecture design before any code
 - `database_architect` — schema and index design
 - `backend_developer` — FastAPI routes, services, Python scripts, packages/rag, packages/prompts, Alembic migrations, shell utilities, config files, and any general backend or scripting task
 - `frontend_developer` — Next.js components, pages, hooks, and any general frontend or UI task
-- `tester` — test suite for produced code
-- `debugger` — fix failing tests
+- `unit_tester` — isolated unit tests with mocks; no DB, no network (runs parallel to `integration_tester`)
+- `integration_tester` — API route tests, real DB, SSE stream validation, scheduler behaviour (runs parallel to `unit_tester`)
+- `debugger` — fix failing tests from unit_tester or integration_tester
 - `reviewer_backend` — code + security review for backend
 - `reviewer_frontend` — code review for frontend
-- `devops` — Docker Compose, K8s manifests, CI/CD
+- `devops` — risk assessment (early) and Docker Compose, K8s manifests, CI/CD (late)
+- `context_summarizer` — compresses large dependency payloads; auto-inserted by dispatcher when deps exceed threshold
+- `documentation_writer` — final optional node; generates README, API reference, deployment guide
 
 ## General Task Routing
 
@@ -81,12 +95,15 @@ There is no generic coder agent. When a subtask does not cleanly fit a specialis
 2. `database_architect` depends on `solution_designer`.
 3. `backend_developer` depends on `database_architect`.
 4. `frontend_developer` depends on `solution_designer` (can run parallel to database/backend).
-5. `tester` depends on the developer agent whose code it tests.
-6. `reviewer_backend` depends on `backend_developer`.
-7. `reviewer_frontend` depends on `frontend_developer`.
-8. `debugger` depends on `tester` — only added if the task description implies fixing is needed.
-9. `devops` depends on all developer agents.
-10. General tasks (scripts, packages, config) assigned to a developer agent follow the same dependency rules as that agent's specialist tasks.
+5. `unit_tester` depends on the developer agent whose code it tests. Runs in parallel with `integration_tester`.
+6. `integration_tester` depends on the developer agent whose code it tests. Runs in parallel with `unit_tester`.
+7. `debugger` depends on whichever tester (unit or integration) produced failing tests. Only added when tests are expected to be run and may fail.
+8. `reviewer_backend` depends on `backend_developer`.
+9. `reviewer_frontend` depends on `frontend_developer`.
+10. `devops` depends on all developer agents.
+11. `documentation_writer` depends on `backend_developer` and `frontend_developer`. Optional — include only when the task produces a deployable application.
+12. `context_summarizer` is inserted automatically by the dispatcher; do not add it to the DAG manually.
+13. General tasks (scripts, packages, config) assigned to a developer agent follow the same dependency rules as that agent's specialist tasks.
 
 ## Output Schema
 
@@ -98,7 +115,7 @@ There is no generic coder agent. When a subtask does not cleanly fit a specialis
       "index": 0,
       "role": "solution_designer",
       "description": "Design the API contracts and component boundaries for the rate-limiting middleware",
-      "model": "claude-sonnet-4-6",
+      "model": "claude-sonnet-4-6", // optional — omit to use dispatcher routing config
       "complexity": 4,
       "estimated_tokens": 3000,
       "depends_on": []
@@ -115,3 +132,13 @@ There is no generic coder agent. When a subtask does not cleanly fit a specialis
   ]
 }
 ```
+
+`complexity` (1–5) and `estimated_tokens` are required on every subtask. The `token_inspector` agent refines these estimates using historical data — your values are the initial input, not the final answer.
+
+## Your Task
+
+{{task_description}}
+
+## Context from Dependencies
+
+{{dependencies_output}}

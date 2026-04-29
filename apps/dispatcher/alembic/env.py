@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import SQLModel
@@ -8,6 +9,9 @@ import app.models  # noqa: F401 — registers all tables
 config = context.config
 if config.config_file_name:
     fileConfig(config.config_file_name)
+
+if db_url := os.environ.get("DATABASE_URL"):
+    config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = SQLModel.metadata
 

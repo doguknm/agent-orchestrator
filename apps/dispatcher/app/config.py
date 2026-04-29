@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     context_summarizer_threshold_kb: int = 15
     max_job_duration_seconds: int = 1800  # hard-stop safety net; raised from 300s now that alert-only warnings are the first line
     job_timeout_warning_seconds: int = 300  # per-role alert threshold fallback; override via AppSetting timeout_warning_seconds_<role>
+    tokeninspector_url: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

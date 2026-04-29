@@ -16,6 +16,7 @@ from app.routes import providers as providers_router
 from app.routes import settings as settings_router
 from app.routes import token_inspector as token_inspector_router
 from app.routes import checkpoints as checkpoints_router
+from app.routes import unknown_models as unknown_models_router
 from app.routes.settings import _build_effective_settings
 from providers.registry import build_registry
 
@@ -128,6 +129,7 @@ app.include_router(providers_router.router)
 app.include_router(settings_router.router)
 app.include_router(token_inspector_router.router)
 app.include_router(checkpoints_router.router)
+app.include_router(unknown_models_router.router)
 
 
 @app.get("/health")

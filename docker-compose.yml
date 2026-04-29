@@ -28,19 +28,26 @@ services:
       retries: 5
 
   dispatcher:
-    build: ./apps/dispatcher
+    build:
+      context: .
+      dockerfile: apps/dispatcher/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+asyncpg://orchestrator:orchestrator@postgres:5432/orchestrator
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      OLLAMA_BASE_URL: http://ollama:11434
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
       CHROMA_PERSIST_DIR: /data/chroma
+      PYTHONPATH: /packages
+      TOKENINSPECTOR_URL: ${TOKENINSPECTOR_URL:-}
     volumes:
       - chroma_data:/data/chroma
       - ./packages/agents:/app/packages/agents:ro
       - ./apps/dispatcher:/app:cached
+      - ./logs:/app/logs
     ports:
       - "8000:8000"
     healthcheck:

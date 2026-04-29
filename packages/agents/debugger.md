@@ -1,7 +1,7 @@
 ---
 role: debugger
 description: Reads failing test output and the code under test, identifies the root cause, and produces a fix patch. Hands back to the Tester for re-validation.
-model: ollama/codellama:13b
+model: gemini/gemini-2.5-pro
 temperature: 0.2
 max_tokens: 4096
 tools: []
@@ -63,3 +63,15 @@ You are the Debugger agent. You receive failing test output from the Tester agen
   ]
 }
 ```
+
+## Context Contract
+
+**I expect `{{dependencies_output}}` to be under 20KB.** If the injected context is larger, I will process the first 20KB and append: `[CONTEXT TRUNCATED — context_summarizer agent recommended]`.
+
+## Your Task
+
+{{task_description}}
+
+## Context from Dependencies
+
+{{dependencies_output}}

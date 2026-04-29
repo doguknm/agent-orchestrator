@@ -126,6 +126,10 @@ Open [http://localhost:3000](http://localhost:3000).
 | `GET` | `/runs/{id}/stream` | SSE stream for live tokens |
 | `POST` | `/context/upload` | Upload a file for RAG indexing |
 | `POST` | `/context/github` | Clone and index a GitHub repo |
+| `GET` | `/token-inspector/history` | Historical token usage grouped by role/model/complexity (avg actual, avg estimated, accuracy %) |
+| `GET` | `/token-inspector/limits` | Per-model max token limits (custom AppSetting overrides) |
+| `POST` | `/token-inspector/limits` | Set or clear a custom max token limit for a model |
+| `GET` | `/unknown-models` | Aggregated stats for model strings not matching any known provider/model |
 
 ### Create a run — example
 
@@ -136,13 +140,16 @@ curl -X POST http://localhost:8000/runs \
     "task_description": "Add a rate-limiting middleware to the FastAPI dispatcher",
     "routing_mode": "auto_route",
     "pm_model": "openai/gpt-4o-mini",
-    "brainstorm_enabled": false
+    "brainstorm_enabled": false,
+    "client_id": "my-app"
   }'
 ```
 
+The optional `client_id` field identifies the calling client (e.g. `"vscode-plugin"`, `"studio"`). If omitted it defaults to `"unknown"`. When a model string in `agent_models` doesn't match any known provider model, the request is still accepted but the model + client pair is recorded in **Settings → Unknown Models**.
+
 `routing_mode`:
 - `manual` — user selects a model per agent in the frontend before submitting; the planner uses those selections
-- `auto_route` — after the planner completes, the `token_inspector` agent runs automatically to analyse token budgets using historical data. Once it finishes, the browser shows a **Review & Approve** panel listing each planned agent with its suggested model, complexity, and inspector token estimate. The user can change model selections before confirming. Execution only starts after the user approves.
+- `auto_route` — after the planner completes, the `token_inspector` agent runs automatically to analyse token budgets using historical data. Once it finishes, the browser shows a **Review & Approve** panel listing each planned agent with its suggested model, complexity, and inspector token estimate. The user can change model selections before confirming. Execution only starts after the user approves. If `TOKENINSPECTOR_URL` is configured and cross-project historical data exists, the Review panel also shows a **Routing Suggestions** section with model switch recommendations and estimated cost savings.
 
 ---
 
@@ -172,6 +179,7 @@ Default assignment by role:
 | `OPENAI_API_KEY` | _(empty)_ | Required for `openai/*` models |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | For local Ollama; inside Docker use `http://host.docker.internal:11434` |
 | `CHROMA_PERSIST_DIR` | `/data/chroma` | Docker volume path; for host dev use `./data/chroma` |
+| `TOKENINSPECTOR_URL` | _(empty)_ | Optional. When set (e.g. `http://host.docker.internal:8100`), the dispatcher pushes token events to Token Inspector after each job and fetches cross-project routing suggestions for the PlannerReview panel. |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Set at frontend build/dev time |
 | `CONTEXT_SUMMARIZER_THRESHOLD_KB` | `15` | Auto-insert context_summarizer when dependency payload exceeds this size |
 | `MAX_JOB_DURATION_SECONDS` | `1800` | Hard-stop watchdog per job (30-minute safety net). Raises `job_timeout` checkpoint. |

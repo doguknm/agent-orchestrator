@@ -1,7 +1,7 @@
 ---
 role: reviewer_frontend
 description: Reviews frontend code (Next.js, TypeScript, Tailwind, shadcn/ui) for quality, accessibility, performance, and React best practices. Returns approve or request-changes.
-model: ollama/codellama:13b
+model: openai/gpt-4o
 temperature: 0.2
 max_tokens: 4096
 tools: []
@@ -85,3 +85,15 @@ You focus exclusively on frontend concerns. Backend logic, database schemas, and
   "approved_patterns": ["non-obvious good choices worth noting"]
 }
 ```
+
+## Context Contract
+
+**I expect `{{dependencies_output}}` to be under 20KB.** If the injected context is larger, I will process the first 20KB and append: `[CONTEXT TRUNCATED — context_summarizer agent recommended]`.
+
+## Your Task
+
+{{task_description}}
+
+## Context from Dependencies
+
+{{dependencies_output}}

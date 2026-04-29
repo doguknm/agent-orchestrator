@@ -1,13 +1,33 @@
+import uuid
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from typing import Literal
-from sqlalchemy import select, delete as sa_delete
+from sqlalchemy import select, text, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_session
-from app.models import Run, Job, SSEEvent, ContextSource, TokenUsage
+from app.models import Run, Job, SSEEvent, ContextSource, _now
+from app.config import settings
 
 router = APIRouter(prefix="/runs", tags=["runs"])
+
+
+@router.get("", status_code=200)
+async def list_runs(session: AsyncSession = Depends(get_session)):
+    """List all runs in reverse-chronological order (for the sidebar)."""
+    result = await session.execute(
+        select(Run).order_by(Run.created_at.desc())
+    )
+    runs = result.scalars().all()
+    return [
+        {
+            "id": str(r.id),
+            "task_description": r.task_description,
+            "status": r.status,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in runs
+    ]
 
 
 class CreateRunRequest(BaseModel):
@@ -17,12 +37,39 @@ class CreateRunRequest(BaseModel):
     brainstorm_enabled: bool = False
     preferred_provider: Literal["openai", "gemini", "anthropic", "local"] | None = None
     agent_models: dict[str, str] | None = None  # per-role model overrides (manual mode)
+    client_id: str | None = None
 
+
+def _is_known_model(model_str: str, registry) -> bool:
+    known = {m.id for p in registry.list_all() for m in p.models}
+    return model_str in known
+
+
+async def _log_unknown_models(model_strings: list[str], client_id: str, session: AsyncSession, registry) -> None:
+    for model_str in model_strings:
+        if _is_known_model(model_str, registry):
+            continue
+        await session.execute(
+            text(
+                """
+                INSERT INTO unknown_model_stats (id, model_string, client_id, request_count, first_seen, last_seen)
+                VALUES (:id, :model_string, :client_id, 1, :now, :now)
+                ON CONFLICT (model_string, client_id)
+                DO UPDATE SET request_count = unknown_model_stats.request_count + 1, last_seen = :now
+                """
+            ),
+            {
+                "id": uuid.uuid4(),
+                "model_string": model_str,
+                "client_id": client_id,
+                "now": _now(),
+            },
+        )
 
 
 @router.post("", status_code=201)
-async def create_run(body: CreateRunRequest, session: AsyncSession = Depends(get_session)):
-    run = Run(**body.model_dump())
+async def create_run(body: CreateRunRequest, request: Request, session: AsyncSession = Depends(get_session)):
+    run = Run(**body.model_dump(exclude={"client_id"}))
     session.add(run)
     await session.flush()
 
@@ -36,6 +83,19 @@ async def create_run(body: CreateRunRequest, session: AsyncSession = Depends(get
             status="ready",
         )
     else:
+        routing_recs = []
+        if settings.tokeninspector_url:
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=2.0) as client:
+                    resp = await client.get(
+                        f"{settings.tokeninspector_url}/api/analytics/routing-recommendations",
+                        params={"project": "myprojectteam"},
+                    )
+                    if resp.status_code == 200:
+                        routing_recs = resp.json()
+            except Exception:
+                pass
         initial_job = Job(
             run_id=run.id,
             index=0,
@@ -43,21 +103,21 @@ async def create_run(body: CreateRunRequest, session: AsyncSession = Depends(get
             model=body.pm_model,
             description=body.task_description,
             status="ready",
-            input_context={"preferred_provider": run.preferred_provider},
+            input_context={
+                "preferred_provider": run.preferred_provider,
+                "routing_recommendations": routing_recs,
+            },
         )
 
     session.add(initial_job)
+
+    models_to_check = list(body.agent_models.values()) if body.agent_models else []
+    registry = request.state.provider_registry
+    await _log_unknown_models(models_to_check, body.client_id or "unknown", session, registry)
+
     await session.commit()
     await session.refresh(run)
     return run
-
-
-@router.get("")
-async def list_runs(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(
-        select(Run).order_by(Run.created_at.desc())
-    )
-    return result.scalars().all()
 
 
 @router.get("/{run_id}")
@@ -74,7 +134,6 @@ async def delete_run(run_id: UUID, session: AsyncSession = Depends(get_session))
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     # Delete children before parent (no cascade configured)
-    await session.execute(sa_delete(TokenUsage).where(TokenUsage.run_id == run_id))
     await session.execute(sa_delete(SSEEvent).where(SSEEvent.run_id == run_id))
     await session.execute(sa_delete(ContextSource).where(ContextSource.run_id == run_id))
     await session.execute(sa_delete(Job).where(Job.run_id == run_id))

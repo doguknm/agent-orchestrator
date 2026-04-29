@@ -15,7 +15,7 @@ describe("TaskForm", () => {
 
   it("shows PM model selector always", () => {
     render(<TaskForm onRunCreated={vi.fn()} />);
-    expect(screen.getByLabelText(/project manager model/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^model$/i)).toBeInTheDocument();
   });
 
   it("shows brainstorm toggle", () => {

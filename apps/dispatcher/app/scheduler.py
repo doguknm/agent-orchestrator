@@ -1,13 +1,11 @@
 import asyncio
-import logging
 from uuid import UUID
 from sqlalchemy import text
-from sqlmodel import select
-from sqlmodel import Session
-from app.models import Job, Run
+from sqlmodel import select, Session
+from app.log_setup import log
+from app.models import Job
 from app.config import settings
 
-log = logging.getLogger(__name__)
 
 def mark_jobs_ready(session: Session, run_id: UUID) -> int:
     jobs: list[Job] = session.exec(select(Job).where(Job.run_id == run_id)).all()
@@ -19,7 +17,11 @@ def mark_jobs_ready(session: Session, run_id: UUID) -> int:
         if all(dep in completed_indexes for dep in job.depends_on):
             job.status = "ready"
             changed += 1
+
+    if changed:
+        log.info(f"[SCHEDULER ] run={run_id} promoted {changed} job(s) to ready")
     return changed
+
 
 async def scheduler_loop(engine, dispatcher_fn) -> None:
     while True:
@@ -43,10 +45,12 @@ async def scheduler_loop(engine, dispatcher_fn) -> None:
                         {"ids": job_ids},
                     )
 
-            for job_id in job_ids:
-                asyncio.create_task(dispatcher_fn(job_id))
+            if job_ids:
+                log.info(f"[SCHEDULER ] dispatching {len(job_ids)} job(s): {[str(j) for j in job_ids]}")
+                for job_id in job_ids:
+                    asyncio.create_task(dispatcher_fn(job_id))
 
-        except Exception:
-            log.exception("Scheduler loop error")
+        except Exception as exc:
+            log.error(f"[SCHEDULER ] loop error: {exc!r}")
 
         await asyncio.sleep(settings.scheduler_interval_seconds)

@@ -133,6 +133,7 @@ export interface CreateRunRequest {
   brainstorm_enabled: boolean;
   preferred_provider: PreferredProvider;
   agent_models: Record<string, string> | null;
+  client_id?: string;
 }
 
 export interface SSEEvent {
@@ -172,11 +173,23 @@ export interface BudgetWarning {
   issue: string;
 }
 
+export interface RoutingSuggestion {
+  role: string;
+  complexity: number;
+  most_used_model: string;
+  recommended_model: string;
+  avg_cost_most_used: number;
+  avg_cost_recommended: number;
+  estimated_savings_pct: number;
+  data_points: number;
+}
+
 export interface TokenBudgetReport {
   total_estimated_tokens: number;
   confidence: "high" | "medium" | "low";
   per_job: PerJobBudget[];
   warnings: BudgetWarning[];
+  routing_suggestions?: RoutingSuggestion[];
 }
 
 export interface TokenHistoryEntry {
@@ -194,4 +207,12 @@ export interface RunSummary {
   task_description: string;
   status: string;
   created_at: string;
+}
+
+export interface UnknownModelStat {
+  model_string: string;
+  total_requests: number;
+  clients: string[];
+  first_seen: string;
+  last_seen: string;
 }

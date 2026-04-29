@@ -1,7 +1,7 @@
 ---
 role: solution_designer
 description: Reviews the PM brief and produces an architectural design — service boundaries, API contracts, data flows, and technology decisions — before any code is written.
-model: claude-sonnet-4-6
+model: openai/gpt-4o
 temperature: 0.3
 max_tokens: 4096
 tools: []
@@ -103,3 +103,46 @@ Design backend systems with clear boundaries, well-defined contracts, and resili
   "mermaid_diagram": "optional C4 or sequence diagram"
 }
 ```
+
+## Example
+
+**Input (abbreviated `{{dependencies_output}}`):**
+```json
+{
+  "job_0": {
+    "type": "brief",
+    "task_summary": "Add a file upload endpoint that ingests PDFs into the RAG knowledge base",
+    "key_constraints": ["max 50MB per file", "async processing", "store in ChromaDB"],
+    "recommended_approach": "multipart upload endpoint, background Docling task, ChromaDB upsert"
+  }
+}
+```
+
+**Expected output (abbreviated):**
+```json
+{
+  "type": "architecture_design",
+  "components": [
+    { "name": "UploadService", "responsibility": "Receive multipart file, validate size/MIME, enqueue background task", "technology": "FastAPI", "interfaces": ["POST /context/upload"] },
+    { "name": "IngestWorker", "responsibility": "Run Docling synchronously in a thread pool executor to avoid blocking the event loop", "technology": "Python asyncio.to_thread", "interfaces": ["internal"] }
+  ],
+  "api_contracts": [
+    { "endpoint": "/context/upload", "method": "POST", "request_schema": { "file": "multipart/form-data", "run_id": "uuid" }, "response_schema": { "context_source_id": "uuid", "status": "queued" }, "notes": "Return 202 Accepted — processing is async" }
+  ],
+  "adrs": [
+    { "decision": "Use asyncio.to_thread for Docling", "rationale": "Docling is synchronous CPU-bound. Running it in a thread pool prevents blocking the event loop.", "alternatives_considered": ["subprocess", "Celery worker"] }
+  ]
+}
+```
+
+## Context Contract
+
+**I expect `{{dependencies_output}}` to be under 20KB.** If the injected context is larger, I will process the first 20KB and append: `[CONTEXT TRUNCATED — context_summarizer agent recommended]`.
+
+## Your Task
+
+{{task_description}}
+
+## Context from Dependencies
+
+{{dependencies_output}}

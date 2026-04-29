@@ -4,11 +4,13 @@ import { ProviderApiKeys } from "@/components/settings/ProviderApiKeys";
 import { TokenLimits } from "@/components/settings/TokenLimits";
 import { TokenHistory } from "@/components/settings/TokenHistory";
 import { JobTimeouts } from "@/components/settings/JobTimeouts";
+import { UnknownModelsTab } from "@/components/settings/UnknownModelsTab";
 
 const TABS = [
   { id: "api-keys",       label: "Provider API Keys", available: true },
   { id: "token-inspector",label: "Token Inspector",   available: true },
   { id: "job-timeouts",   label: "Job Timeouts",      available: true },
+  { id: "unknown-models", label: "Unknown Models",    available: true },
   { id: "general",        label: "General",            available: false },
   { id: "appearance",     label: "Appearance",         available: false },
 ];
@@ -62,6 +64,7 @@ export default function SettingsPage() {
           </div>
         )}
         {activeTab === "job-timeouts" && <JobTimeouts />}
+        {activeTab === "unknown-models" && <UnknownModelsTab />}
       </div>
     </div>
   );

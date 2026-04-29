@@ -1,4 +1,4 @@
-import { ApiKeyStatus, CreateRunRequest, Job, ProviderInfo, Run, RunSummary, TokenHistoryEntry, TokenLimit } from "./types";
+import { ApiKeyStatus, CreateRunRequest, Job, ProviderInfo, Run, RunSummary, TokenHistoryEntry, TokenLimit, UnknownModelStat } from "./types";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -150,6 +150,13 @@ export async function saveSetting(key: string, value: string | null): Promise<vo
     body: JSON.stringify({ key, value }),
   });
   if (!res.ok) throw new Error(`saveSetting failed: ${res.status}`);
+}
+
+export async function getUnknownModels(): Promise<UnknownModelStat[]> {
+  const res = await fetch(`${BASE}/unknown-models`);
+  if (!res.ok) throw new Error(`getUnknownModels failed: ${res.status}`);
+  const data = await res.json();
+  return data.unknown_models;
 }
 
 export async function stopJob(runId: string, jobIndex: number, model?: string): Promise<void> {

@@ -35,14 +35,3 @@ async def stream_run(run_id: UUID, session: AsyncSession = Depends(get_session))
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
-class HumanInputRequest(BaseModel):
-    response: str
-
-@router.post("/{run_id}/human_input")
-async def human_input(run_id: UUID, body: HumanInputRequest,
-                      session: AsyncSession = Depends(get_session)):
-    run = await session.get(Run, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
-    await sse_manager.publish(str(run_id), "human_input_received", {"response": body.response})
-    return {"status": "ok"}

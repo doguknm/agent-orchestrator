@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.log_setup import log
 from app.agent_routing import resolve_model, suggest_models_for_subtasks, ROUTING_TABLE, _normalize_role
-from app.models import Job, Run, SSEEvent, TokenUsage, AppSetting
+from app.models import Job, Run, SSEEvent, AppSetting
 from app.database import AsyncSessionLocal
 from app.sse import sse_manager
 from app.checkpoints import raise_checkpoint
@@ -183,25 +183,40 @@ async def _handle_inspector_completion(
         )
 
 
-async def _record_token_usage(job: Job, actual_tokens: int, session: AsyncSession) -> None:
+async def _push_to_tokeninspector(job: Job, token_result) -> None:
+    if not settings.tokeninspector_url:
+        return
     try:
-        record = TokenUsage(
-            job_id=job.id,
-            run_id=job.run_id,
-            role=job.role,
-            model=job.model,
-            complexity=job.complexity,
-            estimated_tokens=job.estimated_tokens,
-            actual_tokens=actual_tokens,
-        )
-        session.add(record)
-        job.actual_tokens = actual_tokens
+        import httpx
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            await client.post(
+                f"{settings.tokeninspector_url}/api/events",
+                headers={"X-Project-Name": "myprojectteam"},
+                json={
+                    "model": job.model,
+                    "role": job.role,
+                    "prompt_tokens": token_result.input_tokens,
+                    "completion_tokens": token_result.output_tokens,
+                    "cache_read_tokens": token_result.cache_read_tokens,
+                    "cache_creation_tokens": token_result.cache_creation_tokens,
+                    "complexity": job.complexity,
+                },
+            )
+    except Exception as exc:
+        log.warning(f"[TOKEN_PUSH] failed to push to tokeninspector: {exc!r}")
+
+
+async def _record_token_usage(job: Job, token_result, session: AsyncSession) -> None:
+    try:
+        job.actual_tokens = token_result.input_tokens + token_result.output_tokens
         session.add(job)
         log.info(
             f"[TOKEN_REC ] run={str(job.run_id)[:8]} job={str(job.id)[:8]} "
             f"role={job.role} model={job.model} complexity={job.complexity} "
-            f"estimated={job.estimated_tokens} actual={actual_tokens}"
+            f"estimated={job.estimated_tokens} actual={token_result.input_tokens + token_result.output_tokens} "
+            f"cache_creation={token_result.cache_creation_tokens} cache_read={token_result.cache_read_tokens}"
         )
+        asyncio.create_task(_push_to_tokeninspector(job, token_result))
     except Exception as exc:
         log.warning(
             f"[TOKEN_ERR ] run={str(job.run_id)[:8]} job={str(job.id)[:8]} "
@@ -295,12 +310,12 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
                 await sse_manager.publish(run_id_str, "job_token", {"job_id": job_id_str, "token": token})
 
             role_max_tokens = 8192 if job.role in LARGE_OUTPUT_ROLES else 4096
-            actual_tokens = await provider.stream(model_id, prompt, role_max_tokens, run_id_str, job_id_str, on_token)
-            return "".join(tokens), actual_tokens
+            token_result = await provider.stream(model_id, prompt, role_max_tokens, run_id_str, job_id_str, on_token)
+            return "".join(tokens), token_result
 
         try:
             primary_provider, primary_model_id = provider_registry.get_for_model(job.model)
-            full_text, actual_tokens = await attempt_stream(primary_provider, primary_model_id)
+            full_text, token_result = await attempt_stream(primary_provider, primary_model_id)
         except Exception as primary_exc:
             log.warning(f"[FALLBACK  ] run={run_id_str} job={job_id_str} primary provider {primary_provider.info.id} failed: {primary_exc!r}")
             
@@ -327,8 +342,8 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
                     await session.commit()
                     
                     _provider, model_id = provider_registry.get_for_model(new_model)
-                    full_text, actual_tokens = await attempt_stream(_provider, model_id)
-                    break 
+                    full_text, token_result = await attempt_stream(_provider, model_id)
+                    break
                 except Exception as fallback_exc:
                     log.warning(f"[FALLBACK  ] run={run_id_str} job={job_id_str} fallback provider {provider_id} also failed: {fallback_exc!r}")
                     continue
@@ -384,7 +399,7 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
         job.output = output
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        await _record_token_usage(job, actual_tokens, session)
+        await _record_token_usage(job, token_result, session)
         session.add(job)
 
         evt = SSEEvent(run_id=job.run_id, job_id=job.id,
@@ -474,6 +489,7 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
                 return
 
             elif output.get("type") == "brief":
+                routing_recs = await _query_routing_recommendations(run_id_str)
                 planner_job = Job(
                     run_id=job.run_id,
                     index=job.index + 1,
@@ -486,6 +502,7 @@ async def execute_job(job_id: UUID, session: AsyncSession) -> None:
                         "preferred_provider": run.preferred_provider,
                         "pm_brief": output,
                         "brainstorm_history": run.brainstorm_history,
+                        "routing_recommendations": routing_recs,
                     },
                 )
                 session.add(planner_job)
@@ -790,21 +807,22 @@ async def _inject_input_contexts(run_id: UUID, session: AsyncSession) -> None:
     await session.commit()
 
 
-async def _query_token_averages(session: AsyncSession, subtasks: list) -> dict:
+async def _query_token_averages(subtasks: list) -> dict:
+    if not settings.tokeninspector_url:
+        return {}
     try:
-        # This would be a GROUP BY query, but for simplicity we'll do it in Python
-        result = await session.execute(select(TokenUsage))
-        usages = result.scalars().all()
-        
-        from collections import defaultdict
-        grouped = defaultdict(list)
-        for u in usages:
-            grouped[(u.role, u.model, u.complexity)].append(u.actual_tokens)
-            
+        import httpx
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(
+                f"{settings.tokeninspector_url}/api/analytics/by-role-model-complexity",
+                params={"project": "myprojectteam", "days": 90},
+            )
+            resp.raise_for_status()
+            items = resp.json()
         averages = {}
-        for (role, model, complexity), tokens_list in grouped.items():
-            key = f"{role}::{model}::{complexity}"
-            averages[key] = {"avg": sum(tokens_list) / len(tokens_list), "count": len(tokens_list)}
+        for item in items:
+            key = f"{item['role']}::{item['model']}::{item['complexity']}"
+            averages[key] = {"avg": item["avg_actual_tokens"], "count": item["data_points"]}
         return averages
     except Exception as exc:
         log.warning(f"[TOKEN_ERR ] failed to query token averages — using baseline only: {exc!r}")
@@ -821,6 +839,23 @@ async def _query_model_limits(session: AsyncSession) -> dict:
         return {}
 
 
+async def _query_routing_recommendations(run_id_str: str) -> list:
+    if not settings.tokeninspector_url:
+        return []
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get(
+                f"{settings.tokeninspector_url}/api/analytics/routing-recommendations",
+                params={"project": "myprojectteam"},
+            )
+            if resp.status_code == 200:
+                return resp.json()
+    except Exception as exc:
+        log.warning(f"[TOKEN_INJ ] run={run_id_str} failed to fetch routing recommendations: {exc!r}")
+    return []
+
+
 async def _inject_token_inspector(
     planner_output: dict,
     run: Run,
@@ -832,8 +867,9 @@ async def _inject_token_inspector(
     """Inject a token_inspector job. Returns True on success, False on any error."""
     try:
         subtasks = planner_output.get("subtasks", [])
-        historical = await _query_token_averages(session, subtasks)
+        historical = await _query_token_averages(subtasks)
         model_limits = await _query_model_limits(session)
+        routing_recommendations = await _query_routing_recommendations(run_id_str)
 
         inspector_job = Job(
             run_id=run.id,
@@ -847,6 +883,7 @@ async def _inject_token_inspector(
                 "subtask_list": planner_output,
                 "historical_averages": historical,
                 "model_limits": model_limits,
+                "routing_recommendations": routing_recommendations,
             },
         )
         session.add(inspector_job)

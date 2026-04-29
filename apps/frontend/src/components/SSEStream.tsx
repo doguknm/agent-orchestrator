@@ -4,7 +4,9 @@ import { SSEEventType } from "@/lib/types";
 
 const SSE_EVENTS: SSEEventType[] = [
   "run_started", "job_started", "job_token", "job_completed",
-  "job_failed", "human_input_required", "run_completed", "run_failed",
+  "job_failed", "human_input_required", "checkpoint_required",
+  "run_completed", "run_failed",
+  "planner_review", "job_provider_fallback", "job_token_warning",
 ];
 
 interface Props {

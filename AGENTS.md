@@ -21,7 +21,7 @@ It tells you what the system does, how it is structured, every key architectural
 | FastAPI app entry | `apps/dispatcher/app/main.py` |
 | Job executor + LLM routing | `apps/dispatcher/app/dispatcher.py` |
 | Scheduler loop | `apps/dispatcher/app/scheduler.py` |
-| DB models (Run, Job, SSEEvent, ContextSource, TokenUsage) | `apps/dispatcher/app/models.py` |
+| DB models (Run, Job, SSEEvent, ContextSource, TokenUsage, UnknownModelStat) | `apps/dispatcher/app/models.py` |
 | Config / env settings | `apps/dispatcher/app/config.py` |
 | API routes | `apps/dispatcher/app/routes/` |
 | Agent system prompts | `packages/agents/*.md` |
@@ -188,7 +188,7 @@ apps/dispatcher/
                         spawns asyncio.Task per job.
     sse.py              In-memory SSE channel manager (SSEManager).
     routes/
-      runs.py           GET /runs (list all runs, reverse-chronological), POST /runs (creates Run + planner job), GET /runs/{id}, DELETE /runs/{id}
+      runs.py           GET /runs (list all runs, reverse-chronological), POST /runs (creates Run + planner job; accepts optional client_id; logs unknown agent_models to unknown_model_stats), GET /runs/{id}, DELETE /runs/{id}
       jobs.py           GET /runs/{id}/jobs
       sse.py            GET /runs/{id}/stream  (EventSource endpoint)
       context.py        POST /context/upload, POST /context/github  (RAG ingestion)
@@ -197,6 +197,7 @@ apps/dispatcher/
       token_inspector.py  GET /token-inspector/history, GET /token-inspector/limits,
                           POST /token-inspector/limits
       checkpoints.py    POST /runs/{id}/checkpoint/{job_index}/approve|retry|abort
+      unknown_models.py GET /unknown-models — aggregated stats (model_string, total_requests, clients, first/last seen) for models not in any provider's known list
   alembic/
     env.py              Reads DATABASE_URL env var — overrides alembic.ini's localhost default.
     versions/
@@ -207,6 +208,8 @@ apps/dispatcher/
       005_add_token_usage_table.py       Creates token_usage table + two indexes.
       006_add_actual_tokens_to_jobs.py   Adds actual_tokens INTEGER nullable to jobs.
       007_add_checkpoint_fields.py       Adds checkpoint_reason TEXT, superseded_by UUID, retry_of UUID to jobs.
+      008_add_cache_token_columns.py     Adds cache_creation_tokens and cache_read_tokens INTEGER (NOT NULL, default 0) to token_usage.
+      009_add_unknown_model_stats.py     Creates unknown_model_stats table with unique constraint on (model_string, client_id).
   alembic.ini           sqlalchemy.url = localhost — only used as fallback when DATABASE_URL unset.
 
 apps/frontend/
@@ -222,15 +225,17 @@ apps/frontend/
     RunSidebar.tsx       Sticky sidebar listing all runs with status dots (amber pulse for awaiting_checkpoint).
     CheckpointCard.tsx   Human-in-the-loop checkpoint UI: context summary, offending output, action buttons.
     settings/
-      TokenLimits.tsx     Per-model max token configuration. One editable row per model;
-                          saves custom overrides to /token-inspector/limits.
-      TokenHistory.tsx    Historical token usage table. Columns: Role | Model | Complexity |
-                          Avg Actual | Planner Avg | Data Points | Accuracy %. Confidence
-                          badge per row.
+      TokenLimits.tsx      Per-model max token configuration. One editable row per model;
+                           saves custom overrides to /token-inspector/limits.
+      TokenHistory.tsx     Historical token usage table. Columns: Role | Model | Complexity |
+                           Avg Actual | Planner Avg | Data Points | Accuracy %. Confidence
+                           badge per row.
+      UnknownModelsTab.tsx Table of unknown model strings seen in POST /runs requests.
+                           Columns: Model | Requests | Clients | Last Seen. Fetches GET /unknown-models on mount.
   src/app/
-    page.tsx             Home — TaskForm.
+    page.tsx             Home — TaskForm (sends client_id: "web-ui" on every POST /runs).
     runs/[id]/page.tsx   Run detail — RunView.
-    settings/page.tsx    Settings — tabs: General | Token Inspector.
+    settings/page.tsx    Settings — tabs: Provider API Keys | Token Inspector | Job Timeouts | Unknown Models.
 
 packages/prompts/
   token_counter.py       Tiktoken-based token counting.
@@ -264,7 +269,9 @@ packages/agents/              Agent system prompts — one .md file per role.
   token-inspector.md   Auto-injected after the planner. Analyses historical token usage
                        per role/model/complexity, revises estimates using real data or a
                        static baseline, and flags jobs that exceed per-model limits.
-                       Never manually added to the DAG.
+                       When `TOKENINSPECTOR_URL` is set, also fetches cross-project
+                       routing recommendations and includes them as `routing_suggestions`
+                       in the `token_budget_report` output. Never manually added to the DAG.
   documentation-writer.md  Optional final node. README + API ref + deployment guide.
   tester.md.deprecated     Original tester — split into unit-tester + integration-tester.
 
@@ -289,11 +296,13 @@ Run (1) ──── (N) Job
 
 **Job** — one agent execution within a run. Fields: `id`, `run_id`, `index` (position in DAG), `role` (maps to agent .md filename), `model` (LLM string e.g. `openai/gpt-4o`), `description`, `depends_on` (list of job indexes that must complete first), `status` (pending → ready → running → completed/failed/superseded), `input_context` (JSONB — outputs of dependency jobs, keyed `job_{index}`), `output` (JSONB — parsed JSON from LLM response), `complexity` (1–5), `estimated_tokens`, `actual_tokens` (INTEGER nullable — actual output token count from the provider API, written after job completion), `revision_count` (INTEGER, default 0 — guards the reviewer→developer feedback loop; max 1 revision pass per reviewer), `checkpoint_reason` (TEXT NULL — set when a job is paused at a checkpoint: `reviewer_blockers`, `tester_failed`, `parse_error`, `provider_exhausted`, `job_timeout`, `user_stop`), `superseded_by` (UUID NULL → jobs.id — FK to the replacement job created when user retries), `retry_of` (UUID NULL → jobs.id — inverse FK; the replacement job points back to its predecessor).
 
-**TokenUsage** — one row written per completed job. Fields: `id`, `job_id` (FK to jobs), `run_id` (FK to runs), `role`, `model`, `complexity` (1–5), `estimated_tokens` (planner's estimate), `actual_tokens` (real count from provider API), `recorded_at`. Indexed on `(run_id)` and `(role, model, complexity)` for the token inspector's GROUP BY queries.
+**TokenUsage** — one row written per completed job. Fields: `id`, `job_id` (FK to jobs), `run_id` (FK to runs), `role`, `model`, `complexity` (1–5), `estimated_tokens` (planner's estimate), `actual_tokens` (real count from provider API), `cache_creation_tokens` (INTEGER NOT NULL default 0 — Anthropic only: tokens used to create a prompt cache entry), `cache_read_tokens` (INTEGER NOT NULL default 0 — Anthropic only: tokens served from a prompt cache hit; always 0 for Gemini/OpenAI/Ollama), `recorded_at`. Indexed on `(run_id)` and `(role, model, complexity)` for the token inspector's GROUP BY queries.
 
 **SSEEvent** — append-only log of streaming events. Types: see SSE event types section below.
 
 **ContextSource** — tracks what has been indexed into ChromaDB for a run (file uploads, GitHub repos).
+
+**UnknownModelStat** — one row per (model_string, client_id) pair. Fields: `id`, `model_string` (full model ID as sent in the request), `client_id` (from request body; `"unknown"` if omitted), `request_count` (incremented on each upsert), `first_seen`, `last_seen`. Unique constraint on `(model_string, client_id)` enables upsert. Not linked to Run or Job — it is a telemetry table, not part of the execution graph.
 
 ---
 
@@ -330,6 +339,17 @@ Four providers are supported. The model string prefix determines which provider 
 | `ollama/*` | Local Ollama (`ollama` SDK) | `ollama/qwen2.5:14b`, `ollama/llama3.1:8b` |
 
 `pick_llm_client(model)` in `dispatcher.py` routes to the correct `_call_*` function. All four call functions share identical structure: log start → stream tokens → publish to SSE → log end.
+
+**Provider token capture** — each provider's `stream()` method returns a `TokenResult(actual_tokens, cache_creation_tokens, cache_read_tokens)`:
+
+| Provider | `actual_tokens` source | Cache tokens |
+|---|---|---|
+| Anthropic | `input_tokens + output_tokens + cache_creation + cache_read` (from `stream.get_final_usage()`) | `cache_creation_input_tokens` and `cache_read_input_tokens` from the usage object |
+| Gemini | `last_chunk.usage_metadata.total_token_count` | Not available from API — always 0 |
+| OpenAI | `usage.total_tokens` | Not applicable — always 0 |
+| Ollama | Not reported by API | Always 0 |
+
+`[LLM_END]` log includes `cache_creation=N cache_read=N` fields for Anthropic only.
 
 **Default role-to-provider assignment** (set in each agent's .md frontmatter `model:` field):
 
@@ -383,8 +403,9 @@ Log format: `YYYY-MM-DD HH:MM:SS  [TAG      ] message`
 | `[REVISION  ]` | Reviewer returned request_changes; revision dev + reviewer spawned |
 | `[TOKEN_REC ]` | `INFO`: Successful token usage record written to DB after job completion |
 | `[TOKEN_WARN]` | `WARNING`: Job estimated tokens exceeds configured per-model max (non-blocking) |
-| `[TOKEN_INJ ]` | `INFO`: token_inspector job successfully injected into the DAG |
+| `[TOKEN_INJ ]` | `INFO`: token_inspector job successfully injected into the DAG; or `WARNING` when fetching routing recommendations from external tokenInspector service fails (pipeline continues) |
 | `[TOKEN_ERR ]` | `WARNING`: Any token inspector operation failed and was skipped; pipeline continues |
+| `[TOKEN_PUSH]` | `WARNING`: Failed push to external tokenInspector service — warning only, does not affect job execution |
 | `[CHECKPOINT]` | Run paused at a checkpoint; or checkpoint resolved (approved/aborted) |
 | `[RETRY     ]` | User-initiated job retry: new Job row created |
 | `[SUPERSEDE ]` | Old job row marked superseded after a retry |
@@ -512,6 +533,8 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 19. **`_handle_job_timeout` opens a new session — the original session is rolled back** — when `asyncio.wait_for` cancels `execute_job`, SQLAlchemy rolls back the session's pending transaction. Any mid-flight DB writes (e.g. model override written during fallback) are lost. The retried job starts fresh, which is correct. Do not attempt to reuse the original session in the timeout handler.
 
 20. **`_user_stop_requested` set is required to distinguish user-stop `CancelledError` from shutdown `CancelledError` in `dispatch_wrapper`** — both paths raise `asyncio.CancelledError`. Without the set, `dispatch_wrapper` cannot tell them apart: a user stop should raise a `user_stop` checkpoint and leave the job in `running` state temporarily, while a shutdown should reset the job to `ready` so it restarts on the next boot. The stop endpoint adds `job.id` to `_user_stop_requested` before calling `task.cancel()`; the `CancelledError` handler checks the set and branches accordingly. Always populate the set before cancelling the task.
+
+22. **Unknown model tracking only covers `agent_models` overrides, not `pm_model`** — `_log_unknown_models` in `routes/runs.py` checks the values of `body.agent_models` (per-role model overrides). The `pm_model` field (used for the planner job) is not checked. If you need to track unknown `pm_model` values too, add `body.pm_model` to the `models_to_check` list.
 
 21. **`_timeout_watcher` must read the session and close it before `asyncio.sleep`** — the watcher opens a session, reads `job.role` and the AppSetting threshold, then closes the session before sleeping. If the session were held open across the sleep the connection would be idle in the pool for the entire threshold duration. The `except asyncio.CancelledError: return` guard must come after `asyncio.sleep`, not inside the session block.
 
