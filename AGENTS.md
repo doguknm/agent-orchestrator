@@ -13,7 +13,7 @@ It tells you what the system does, how it is structured, every key architectural
 | Frontend | Next.js 16, TypeScript, Tailwind CSS, shadcn/ui |
 | Backend | FastAPI, Python 3.12, SQLModel, asyncpg |
 | Database | PostgreSQL 16, Alembic migrations |
-| LLM Providers | Anthropic, OpenAI, Google Gemini, Ollama (local) |
+| LLM Providers | Anthropic, OpenAI, Google Gemini, Ollama (local), DeepSeek, Ollama Cloud |
 | RAG | ChromaDB + sentence-transformers |
 
 | What | Where |
@@ -133,10 +133,12 @@ After every development task, update the following before declaring work done:
 
 ### LLM model naming — provider determined by string prefix
 ```
-claude-*        → Anthropic SDK
-openai/<model>  → OpenAI SDK
-gemini/<model>  → Google Generative AI SDK
-ollama/<model>  → Ollama SDK (host.docker.internal:11434)
+claude-*              → Anthropic SDK
+openai/<model>        → OpenAI SDK
+gemini/<model>        → Google Generative AI SDK
+ollama/<model>        → Ollama SDK (host.docker.internal:11434)
+deepseek/<model>      → DeepSeek (OpenAI SDK, base_url=https://api.deepseek.com)
+ollama-cloud/<model>  → Ollama Cloud (OpenAI SDK, base_url=https://ollama.com/v1)
 ```
 `pick_llm_client(model)` in `dispatcher.py` does prefix-based routing. Never use a model string that doesn't match one of these patterns.
 
@@ -162,7 +164,7 @@ All modules import `log` from `app.log_setup`. Using `print` or `logging.basicCo
 
 ## What this system does
 
-A user submits a task description via a Next.js UI. The dispatcher creates a **Run**, then a **Planner** AI agent decomposes it into a directed acyclic graph (DAG) of **Jobs** — one per specialised agent role. Jobs are stored in Postgres. A polling scheduler picks up ready jobs (all dependencies completed), calls the appropriate LLM (Anthropic, OpenAI, Google Gemini, or local Ollama), and streams tokens back to the browser via Server-Sent Events (SSE). The user watches agents work in real time.
+A user submits a task description via a Next.js UI. The dispatcher creates a **Run**, then a **Planner** AI agent decomposes it into a directed acyclic graph (DAG) of **Jobs** — one per specialised agent role. Jobs are stored in Postgres. A polling scheduler picks up ready jobs (all dependencies completed), calls the appropriate LLM (Anthropic, OpenAI, Google Gemini, local Ollama, DeepSeek, or Ollama Cloud), and streams tokens back to the browser via Server-Sent Events (SSE). The user watches agents work in real time.
 
 ---
 
@@ -236,6 +238,22 @@ apps/frontend/
     page.tsx             Home — TaskForm (sends client_id: "web-ui" on every POST /runs).
     runs/[id]/page.tsx   Run detail — RunView.
     settings/page.tsx    Settings — tabs: Provider API Keys | Token Inspector | Job Timeouts | Unknown Models.
+
+packages/providers/
+  base.py                Provider ABC + ProviderInfo, ModelInfo, TokenResult dataclasses.
+                         ProviderRegistry.get_for_model() splits model strings on "/" to
+                         extract provider_id and dispatch to the right provider instance.
+  registry.py            build_registry(settings) — instantiates all providers and registers them.
+  anthropic_provider.py  Anthropic SDK streaming.
+  openai_provider.py     OpenAI SDK streaming.
+  gemini_provider.py     Google Generative AI streaming.
+  ollama_provider.py     Ollama local SDK streaming (host.docker.internal:11434).
+  deepseek_provider.py   DeepSeek API via OpenAI SDK (base_url=https://api.deepseek.com).
+                         Models: deepseek/deepseek-v4-pro, deepseek/deepseek-v4-flash,
+                         deepseek/deepseek-reasoner. No prompt cache support.
+  ollama_cloud_provider.py  Ollama Cloud via OpenAI SDK (base_url=https://ollama.com/v1).
+                         Models: ollama-cloud/kimi-k2-thinking, ollama-cloud/qwen3-coder,
+                         ollama-cloud/mistral-large-3. No prompt cache support.
 
 packages/prompts/
   token_counter.py       Tiktoken-based token counting.
@@ -329,16 +347,38 @@ Run (1) ──── (N) Job
 
 ## Model providers and naming convention
 
-Four providers are supported. The model string prefix determines which provider is called:
+Six providers are supported. The model string prefix determines which provider is called:
 
-| Prefix | Provider | Example |
-|---|---|---|
-| `claude-*` | Anthropic (`anthropic` SDK) | `claude-haiku-4-5`, `claude-sonnet-4-6` |
-| `openai/*` | OpenAI (`openai` SDK) | `openai/gpt-4o`, `openai/gpt-4o-mini` |
-| `gemini/*` | Google Gemini (`google-generativeai`) | `gemini/gemini-2.5-pro`, `gemini/gemini-2.0-flash` |
-| `ollama/*` | Local Ollama (`ollama` SDK) | `ollama/qwen2.5:14b`, `ollama/llama3.1:8b` |
+| Prefix | Provider | SDK | Example |
+|---|---|---|---|
+| `claude-*` | Anthropic | `anthropic` | `claude-haiku-4-5`, `claude-sonnet-4-6` |
+| `openai/*` | OpenAI | `openai` | `openai/gpt-4o`, `openai/gpt-4o-mini` |
+| `gemini/*` | Google Gemini | `google-generativeai` | `gemini/gemini-2.5-pro`, `gemini/gemini-2.0-flash` |
+| `ollama/*` | Local Ollama | `ollama` | `ollama/qwen2.5:14b`, `ollama/llama3.1:8b` |
+| `deepseek/*` | DeepSeek API | `openai` (base_url=`https://api.deepseek.com`) | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-reasoner` |
+| `ollama-cloud/*` | Ollama Cloud | `openai` (base_url=`https://ollama.com/v1`) | `ollama-cloud/kimi-k2-thinking`, `ollama-cloud/qwen3-coder` |
 
-`pick_llm_client(model)` in `dispatcher.py` routes to the correct `_call_*` function. All four call functions share identical structure: log start → stream tokens → publish to SSE → log end.
+Provider files: `packages/providers/deepseek_provider.py` and `packages/providers/ollama_cloud_provider.py`. Both reuse the OpenAI async SDK with a different `base_url` — no new dependencies required.
+
+`pick_llm_client(model)` in `dispatcher.py` routes to the correct `_call_*` function. All call functions share identical structure: log start → stream tokens → publish to SSE → log end.
+
+**Fallback chains** — when a provider fails, the dispatcher tries providers in this order:
+
+| Primary | Fallback chain |
+|---|---|
+| `deepseek` | openai → gemini |
+| `ollama-cloud` | openai |
+| `openai` | anthropic → gemini |
+| `gemini` | openai → anthropic |
+| `anthropic` | openai → gemini |
+
+**Role-aware model overrides** — `PROVIDER_OVERRIDES` in `agent_routing.py` maps provider + role → model pair, taking precedence over the generic `PROVIDER_TIERS` entry. Active overrides:
+
+| Provider | Role | Strong model | Fallback model |
+|---|---|---|---|
+| `deepseek` | planner, project_manager, solution_designer | `deepseek/deepseek-reasoner` | `deepseek/deepseek-v4-flash` |
+| `ollama-cloud` | backend_developer, frontend_developer, database_architect, debugger | `ollama-cloud/qwen3-coder` | `ollama-cloud/qwen3-coder` |
+| `ollama-cloud` | reviewer_backend, reviewer_frontend | `ollama-cloud/mistral-large-3` | `ollama-cloud/qwen3-coder` |
 
 **Provider token capture** — each provider's `stream()` method returns a `TokenResult(actual_tokens, cache_creation_tokens, cache_read_tokens)`:
 
@@ -348,6 +388,8 @@ Four providers are supported. The model string prefix determines which provider 
 | Gemini | `last_chunk.usage_metadata.total_token_count` | Not available from API — always 0 |
 | OpenAI | `usage.total_tokens` | Not applicable — always 0 |
 | Ollama | Not reported by API | Always 0 |
+| DeepSeek | `usage.prompt_tokens + usage.completion_tokens` (from `stream.get_final_completion()`) | Not supported — always 0 |
+| Ollama Cloud | `usage.prompt_tokens + usage.completion_tokens` (from `stream.get_final_completion()`) | Not supported — always 0 |
 
 `[LLM_END]` log includes `cache_creation=N cache_read=N` fields for Anthropic only.
 
@@ -479,6 +521,10 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 | `gemini_api_key` | `""` | Required for `gemini/*` models |
 | `openai_api_key` | `""` | Required for `openai/*` models |
 | `ollama_base_url` | `http://localhost:11434` | Inside Docker: `http://host.docker.internal:11434` |
+| `deepseek_api_key` | `""` | Required for `deepseek/*` models |
+| `deepseek_base_url` | `https://api.deepseek.com` | Override for self-hosted DeepSeek-compatible APIs |
+| `ollama_cloud_api_key` | `""` | Required for `ollama-cloud/*` models |
+| `ollama_cloud_base_url` | `https://ollama.com/v1` | Override for custom Ollama Cloud endpoints |
 | `chroma_persist_dir` | `/data/chroma` | Docker volume path |
 | `agents_dir` | `packages/agents` | Relative to dispatcher working dir `/app` → resolves to `/app/packages/agents` |
 | `scheduler_interval_seconds` | `2.0` | Polling frequency |
@@ -535,6 +581,8 @@ All settings read from environment / `.env` file via `pydantic-settings`:
 20. **`_user_stop_requested` set is required to distinguish user-stop `CancelledError` from shutdown `CancelledError` in `dispatch_wrapper`** — both paths raise `asyncio.CancelledError`. Without the set, `dispatch_wrapper` cannot tell them apart: a user stop should raise a `user_stop` checkpoint and leave the job in `running` state temporarily, while a shutdown should reset the job to `ready` so it restarts on the next boot. The stop endpoint adds `job.id` to `_user_stop_requested` before calling `task.cancel()`; the `CancelledError` handler checks the set and branches accordingly. Always populate the set before cancelling the task.
 
 22. **Unknown model tracking only covers `agent_models` overrides, not `pm_model`** — `_log_unknown_models` in `routes/runs.py` checks the values of `body.agent_models` (per-role model overrides). The `pm_model` field (used for the planner job) is not checked. If you need to track unknown `pm_model` values too, add `body.pm_model` to the `models_to_check` list.
+
+23. **`_build_effective_settings` in `routes/settings.py` must list every provider field** — `main.py` calls `_build_effective_settings()` at startup to build a `SimpleNamespace` that is passed to `build_registry()`. `config.py` is the source of truth for field names; `_build_effective_settings` must mirror every field that `build_registry()` reads from settings. If you add a new provider (new API key or base URL in `config.py`), you must also add the matching key to the `SimpleNamespace` in `_build_effective_settings` and to `PROVIDER_KEY_MAP`. Omitting a field causes `AttributeError: 'types.SimpleNamespace' object has no attribute '...'` at startup.
 
 21. **`_timeout_watcher` must read the session and close it before `asyncio.sleep`** — the watcher opens a session, reads `job.role` and the AppSetting threshold, then closes the session before sleeping. If the session were held open across the sleep the connection would be idle in the pool for the entire threshold duration. The `except asyncio.CancelledError: return` guard must come after `asyncio.sleep`, not inside the session block.
 

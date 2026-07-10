@@ -35,7 +35,7 @@ myProjectTeam/
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) running
 - [Node.js 20+](https://nodejs.org/) and [pnpm](https://pnpm.io/)
-- At least one LLM API key — Anthropic, Gemini, or OpenAI (or run Ollama locally for free)
+- At least one LLM API key — Anthropic, Gemini, OpenAI, DeepSeek, or Ollama Cloud (or run Ollama locally for free)
 
 ---
 
@@ -53,9 +53,11 @@ Open `.env` and fill in the API keys for the providers you want to use:
 ANTHROPIC_API_KEY=sk-ant-...   # for claude-* models
 GEMINI_API_KEY=AIza...          # for gemini/* models
 OPENAI_API_KEY=sk-...           # for openai/* models
+DEEPSEEK_API_KEY=sk-...         # for deepseek/* models
+OLLAMA_CLOUD_API_KEY=...        # for ollama-cloud/* models
 ```
 
-All three are optional — only the providers you configure will work. The system defaults to OpenAI for planning agents and Gemini for coding agents.
+All are optional — only the providers you configure will be available. The system defaults to OpenAI for planning agents and Gemini for coding agents. API keys can also be set after startup via **Settings → Provider API Keys** in the UI.
 
 ### 2. Start Postgres
 
@@ -161,11 +163,17 @@ The optional `client_id` field identifies the calling client (e.g. `"vscode-plug
 | `openai/*` | OpenAI | `openai/gpt-4o`, `openai/gpt-4o-mini` |
 | `gemini/*` | Google Gemini | `gemini/gemini-2.5-pro`, `gemini/gemini-2.0-flash` |
 | `ollama/*` | Local Ollama | `ollama/qwen2.5:14b`, `ollama/llama3.1:8b` |
+| `deepseek/*` | DeepSeek API | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-flash`, `deepseek/deepseek-reasoner` |
+| `ollama-cloud/*` | Ollama Cloud | `ollama-cloud/kimi-k2-thinking`, `ollama-cloud/qwen3-coder`, `ollama-cloud/mistral-large-3` |
+
+DeepSeek and Ollama Cloud both use the OpenAI-compatible API — no extra SDK dependencies.
 
 Default assignment by role:
 - **Planning/analysis roles** (planner, solution_designer, reviewers, devops): `openai/gpt-4o`
 - **Coding roles** (backend_developer, frontend_developer, database_architect, debugger): `gemini/gemini-2.5-pro`
 - **Tester**: `gemini/gemini-2.0-flash`
+
+When DeepSeek is selected as the preferred provider in Auto-Route mode, planning roles automatically use `deepseek/deepseek-reasoner` and coding roles use `deepseek/deepseek-v4-flash`. When Ollama Cloud is selected, coding roles use `ollama-cloud/qwen3-coder` and review roles use `ollama-cloud/mistral-large-3`.
 
 ---
 
@@ -178,6 +186,10 @@ Default assignment by role:
 | `GEMINI_API_KEY` | _(empty)_ | Required for `gemini/*` models |
 | `OPENAI_API_KEY` | _(empty)_ | Required for `openai/*` models |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | For local Ollama; inside Docker use `http://host.docker.internal:11434` |
+| `DEEPSEEK_API_KEY` | _(empty)_ | Required for `deepseek/*` models |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Override for self-hosted DeepSeek-compatible APIs |
+| `OLLAMA_CLOUD_API_KEY` | _(empty)_ | Required for `ollama-cloud/*` models |
+| `OLLAMA_CLOUD_BASE_URL` | `https://ollama.com/v1` | Override for custom Ollama Cloud endpoints |
 | `CHROMA_PERSIST_DIR` | `/data/chroma` | Docker volume path; for host dev use `./data/chroma` |
 | `TOKENINSPECTOR_URL` | _(empty)_ | Optional. When set (e.g. `http://host.docker.internal:8100`), the dispatcher pushes token events to Token Inspector after each job and fetches cross-project routing suggestions for the PlannerReview panel. |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Set at frontend build/dev time |

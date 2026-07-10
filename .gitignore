@@ -9,5 +9,18 @@ dist/
 *.egg-info/
 .venv/
 chroma_data/
-logs/*.log
+
+# Logs. Rotated files are named dispatcher.log.<date>, which "logs/*.log" misses,
+# and they have captured live API keys in request payloads.
+logs/
+
+# Local agent profile — holds a real GEMINI_API_KEY.
+.openclaude-profile.json
+
+# Per-machine Claude Code permissions.
+.claude/settings.local.json
+
+# Ephemeral brainstorm session state (pid files, scratch HTML).
+.superpowers/
+
 .worktrees/

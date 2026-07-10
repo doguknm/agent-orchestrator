@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>myProjectTeam — Architecture</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', sans-serif; background: #0d0f14; color: #d4d8e0; line-height: 1.5; }
+
+/* ── layout ── */
+.page { max-width: 1200px; margin: 0 auto; padding: 40px 32px 80px; }
+h1 { font-size: 1.6rem; color: #fff; margin-bottom: 4px; }
+.tagline { color: #667; font-size: 0.9rem; margin-bottom: 48px; }
+
+section { margin-bottom: 56px; }
+section > h2 { font-size: 1rem; letter-spacing: 0.05em; text-transform: uppercase; color: #778; margin-bottom: 20px; padding-bottom: 8px; border-bottom: 1px solid #1e2230; }
+
+/* ── cards ── */
+.card {
+  border-radius: 10px;
+  padding: 16px 20px;
+  position: relative;
+}
+.card-title { font-weight: 700; font-size: 0.95rem; margin-bottom: 4px; }
+.card-sub { font-size: 0.78rem; color: #889; margin-bottom: 10px; }
+.card-body { font-size: 0.8rem; color: #aab; line-height: 1.65; }
+.card-body code { background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 3px; font-size: 0.75rem; color: #f0b070; }
+
+.blue   { background: #0b1e30; border: 1.5px solid #1d5fa0; }
+.blue   .card-title { color: #5ab4f5; }
+.green  { background: #0b2118; border: 1.5px solid #1a7a45; }
+.green  .card-title { color: #4ef09a; }
+.purple { background: #170f2e; border: 1.5px solid #5f24b0; }
+.purple .card-title { color: #c07aef; }
+.orange { background: #221508; border: 1.5px solid #a05a14; }
+.orange .card-title { color: #f0a04c; }
+.teal   { background: #081e22; border: 1.5px solid #1a7a78; }
+.teal   .card-title { color: #4ef0ee; }
+.gray   { background: #151820; border: 1.5px solid #2e3340; }
+.gray   .card-title { color: #ccc; }
+.red    { background: #1e0808; border: 1.5px solid #903030; }
+.red    .card-title { color: #f07070; }
+.indigo { background: #0d0f2e; border: 1.5px solid #3a40a0; }
+.indigo .card-title { color: #8090f5; }
+
+/* ── tags ── */
+.tag { display: inline-block; font-size: 0.68rem; padding: 1px 7px; border-radius: 20px; margin: 2px 2px 0 0; font-weight: 600; }
+.tag-d { background:#102040; color:#5ab4f5; }   /* docker */
+.tag-p { background:#102510; color:#4ef09a; }   /* python */
+.tag-n { background:#1a2810; color:#9ef04c; }   /* node */
+.tag-h { background:#281808; color:#f09a4c; }   /* heavy */
+.tag-e { background:#201030; color:#d07aef; }   /* external */
+.tag-g { background:#0d1c10; color:#5af0a0; }   /* gemini */
+.tag-o { background:#1a1a10; color:#e0d060; }   /* openai */
+
+/* ── grid helpers ── */
+.row  { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }
+.col2 { flex: 1; min-width: 200px; }
+.col3 { flex: 1; min-width: 160px; }
+
+/* ── arrow ── */
+.arr { color: #3a4050; font-size: 1.3rem; display: flex; align-items: center; padding: 0 4px; flex-shrink: 0; }
+.arr-down { text-align: center; color: #3a4050; font-size: 1.3rem; margin: 8px 0; }
+
+/* ── run flow ── */
+.flow-steps { display: flex; gap: 0; overflow-x: auto; padding-bottom: 8px; }
+.fstep {
+  flex: 1; min-width: 110px;
+  background: #111520;
+  border: 1px solid #252a38;
+  border-right: none;
+  padding: 14px 12px;
+  position: relative;
+}
+.fstep:last-child { border-right: 1px solid #252a38; border-radius: 0 8px 8px 0; }
+.fstep:first-child { border-radius: 8px 0 0 8px; }
+.fstep-n { width: 22px; height: 22px; border-radius: 50%; background:#1d3555; color:#5ab4f5; font-size:0.7rem; font-weight:700; display:flex; align-items:center; justify-content:center; margin-bottom:8px; }
+.fstep-title { font-size: 0.78rem; font-weight: 700; color: #ccc; margin-bottom: 4px; }
+.fstep-body { font-size: 0.72rem; color: #778; line-height: 1.5; }
+.fstep-arrow { position:absolute; right:-12px; top:50%; transform:translateY(-50%); color:#3a4050; font-size:1rem; z-index:1; }
+
+/* ── DAG ── */
+.dag { background:#0a0d14; border:1px solid #1e2230; border-radius:10px; padding:24px; overflow-x:auto; }
+.dag-row { display:flex; gap:12px; justify-content:center; margin-bottom:12px; flex-wrap:wrap; }
+.dag-node {
+  border-radius:8px; padding:8px 14px; font-size:0.75rem; font-weight:600;
+  border:1.5px solid; text-align:center; min-width:130px;
+  position:relative;
+}
+.dn-first  { background:#0b1e30; border-color:#1d5fa0; color:#5ab4f5; }
+.dn-db     { background:#0b2118; border-color:#1a7a45; color:#4ef09a; }
+.dn-be     { background:#170f2e; border-color:#5f24b0; color:#c07aef; }
+.dn-fe     { background:#170f2e; border-color:#5f24b0; color:#c07aef; }
+.dn-test   { background:#221508; border-color:#a05a14; color:#f0a04c; }
+.dn-rev    { background:#081e22; border-color:#1a7a78; color:#4ef0ee; }
+.dn-devops { background:#1e0808; border-color:#903030; color:#f07070; }
+.dn-plan   { background:#151820; border-color:#4a5060; color:#aab; }
+.dag-label { font-size:0.65rem; color:#556; margin-top:4px; font-weight:400; }
+.dag-model { font-size:0.62rem; color:#445; margin-top:2px; font-weight:400; font-style:italic; }
+.dag-connector { text-align:center; color:#2e3a4a; font-size:0.75rem; margin:-4px 0 -4px; }
+.dag-legend { margin-top:16px; display:flex; gap:16px; flex-wrap:wrap; }
+.dag-legend-item { font-size:0.72rem; color:#667; display:flex; align-items:center; gap:6px; }
+.dag-legend-dot { width:8px; height:8px; border-radius:50%; }
+
+/* ── monorepo tree ── */
+.tree { background:#0a0d14; border:1px solid #1e2230; border-radius:10px; padding:20px 24px; font-size:0.8rem; }
+.tree-line { display:flex; gap:12px; margin-bottom:3px; }
+.tree-path { color:#778; white-space:nowrap; }
+.tree-desc { color:#aab; }
+.tree-indent1 { padding-left:20px; }
+.tree-indent2 { padding-left:40px; }
+.tree-hl { color:#5ab4f5; }
+
+/* ── SSE timeline ── */
+.sse-timeline { display:flex; flex-direction:column; gap:6px; }
+.sse-evt { display:flex; gap:12px; align-items:center; }
+.sse-type { font-size:0.72rem; font-weight:600; padding:3px 10px; border-radius:20px; min-width:150px; text-align:center; white-space:nowrap; }
+.sse-desc { font-size:0.78rem; color:#889; }
+.t-start  { background:#102040; color:#5ab4f5; }
+.t-token  { background:#0f2015; color:#4ef09a; }
+.t-done   { background:#1e1508; color:#f0a04c; }
+.t-fail   { background:#1e0808; color:#f07070; }
+.t-ping   { background:#151820; color:#778; }
+.t-review { background:#1a0e30; color:#c07aef; }
+
+/* ── rag pipeline ── */
+.rag-pipe { display:flex; gap:0; align-items:stretch; flex-wrap:wrap; }
+.rag-stage {
+  flex:1; min-width:130px;
+  border:1px solid #1e2230; border-right:none;
+  padding:16px 14px;
+  background:#0a0d14;
+}
+.rag-stage:first-child { border-radius:10px 0 0 10px; }
+.rag-stage:last-child  { border-radius:0 10px 10px 0; border-right:1px solid #1e2230; }
+.rag-stage h3 { font-size:0.78rem; color:#ccc; margin-bottom:8px; font-weight:700; }
+.rag-stage p  { font-size:0.72rem; color:#778; line-height:1.55; }
+.rag-stage code { background:rgba(255,255,255,0.06); padding:1px 4px; border-radius:3px; color:#f0b070; font-size:0.7rem; }
+.rag-arrow { display:flex; align-items:center; color:#2e3a4a; padding:0 2px; font-size:1.1rem; }
+
+/* ── routing table ── */
+.rtable { width:100%; border-collapse:collapse; font-size:0.78rem; }
+.rtable th { background:#111520; color:#778; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.04em; padding:8px 12px; text-align:left; border-bottom:1px solid #1e2230; }
+.rtable td { padding:7px 12px; border-bottom:1px solid #151820; color:#aab; }
+.rtable tr:last-child td { border-bottom:none; }
+.rtable tr:hover td { background:#0f1218; }
+.model-strong { color:#5af090; font-family:monospace; font-size:0.75rem; }
+.model-fallbk { color:#f0b070; font-family:monospace; font-size:0.75rem; }
+.role-badge { display:inline-block; font-size:0.66rem; padding:1px 6px; border-radius:10px; font-weight:600; }
+.rb-planning { background:#102040; color:#5ab4f5; }
+.rb-coding   { background:#170f2e; color:#c07aef; }
+
+/* ── log tags ── */
+.log-table { width:100%; border-collapse:collapse; font-size:0.78rem; }
+.log-table th { background:#111520; color:#778; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.04em; padding:8px 12px; text-align:left; border-bottom:1px solid #1e2230; }
+.log-table td { padding:7px 12px; border-bottom:1px solid #151820; color:#aab; }
+.log-table tr:last-child td { border-bottom:none; }
+.log-tag { font-family:monospace; font-size:0.73rem; color:#f0b070; white-space:nowrap; }
+
+/* ── planned badge ── */
+.planned-badge { display:inline-block; font-size:0.68rem; padding:2px 8px; border-radius:10px; background:#1a0e30; color:#c07aef; font-weight:600; margin-left:10px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>myProjectTeam — Architecture</h1>
+<p class="tagline">AI agent orchestration · FastAPI + Next.js · Postgres · ChromaDB · Anthropic / OpenAI / Gemini / Ollama</p>
+
+<!-- ══════════════════════════════════════════
+     1. STACK OVERVIEW
+══════════════════════════════════════════ -->
+<section>
+  <h2>1 — Stack overview (your machine)</h2>
+  <div class="row" style="align-items:flex-start">
+
+    <!-- Browser -->
+    <div class="card gray col3" style="min-width:120px;max-width:140px;text-align:center;">
+      <div class="card-title" style="font-size:1.4rem">🌐</div>
+      <div class="card-title">Browser</div>
+      <div class="card-sub">localhost:3000</div>
+    </div>
+
+    <div class="arr">→</div>
+
+    <!-- Frontend -->
+    <div class="card green col2">
+      <div class="card-title">Frontend</div>
+      <div class="card-sub">Next.js 14 · localhost:3000</div>
+      <span class="tag tag-n">Node.js on host</span>
+      <div class="card-body" style="margin-top:10px">
+        <b>Components:</b> TaskForm, JobCard, SSEStream, RunView<br>
+        <b>Pages:</b> / (new run) · /runs/[id] (live run)<br>
+        <b>API client:</b> <code>src/lib/api.ts</code><br>
+        <b>Types:</b> <code>src/lib/types.ts</code><br>
+        Uses native <code>EventSource</code> for SSE streaming.
+      </div>
+    </div>
+
+    <div class="arr">→</div>
+
+    <!-- Dispatcher -->
+    <div class="card blue col2">
+      <div class="card-title">Dispatcher</div>
+      <div class="card-sub">FastAPI · localhost:8000</div>
+      <span class="tag tag-d">Docker container</span>
+      <span class="tag tag-p">Python 3.12</span>
+      <div class="card-body" style="margin-top:10px">
+        <b>Scheduler</b> polls DB every 2s for ready jobs<br>
+        <b>Dispatcher</b> calls LLM, streams tokens, writes output<br>
+        <b>SSE manager</b> fans out events to browser connections<br>
+        <b>Context routes</b> trigger RAG ingestion
+      </div>
+    </div>
+
+    <div class="arr">→</div>
+
+    <!-- Postgres -->
+    <div class="card orange col2">
+      <div class="card-title">Postgres 16</div>
+      <div class="card-sub">localhost:5432</div>
+      <span class="tag tag-d">Docker container</span>
+      <div class="card-body" style="margin-top:10px">
+        Tables: <code>runs</code> · <code>jobs</code> · <code>sse_events</code> · <code>context_sources</code><br>
+        Migrations via <b>Alembic</b><br>
+        Volume: <code>pg_data</code> (persisted)
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 2nd row: dispatcher internals -->
+  <div style="margin-top:16px; margin-left:0;">
+    <div style="color:#556;font-size:0.72rem;margin-bottom:8px;padding-left:4px;">↓ packages installed inside the dispatcher container (at <code>/packages/</code>, outside the dev volume mount)</div>
+    <div class="row">
+      <div class="card purple col3">
+        <div class="card-title">packages/prompts</div>
+        <div class="card-sub">Lightweight Python package</div>
+        <span class="tag tag-p">installed at /packages/prompts</span>
+        <div class="card-body" style="margin-top:8px">
+          <code>token_counter.py</code> — tiktoken<br>
+          <code>context_formatter.py</code> — formats RAG chunks<br>
+          <code>prompt_builder.py</code> — loads agent .md + injects task
+        </div>
+      </div>
+      <div class="card teal col3">
+        <div class="card-title">packages/rag</div>
+        <div class="card-sub">Heavy Python package</div>
+        <span class="tag tag-h">chromadb + sentence-transformers</span>
+        <div class="card-body" style="margin-top:8px">
+          <code>vector_store.py</code> — ChromaDB wrapper<br>
+          <code>ingest.py</code> — chunk + embed files<br>
+          <code>github_fetcher.py</code> — clone repos<br>
+          <code>context_builder.py</code> — similarity search
+        </div>
+      </div>
+      <div class="card gray col3">
+        <div class="card-title">packages/agents</div>
+        <div class="card-sub">Markdown files, not Python</div>
+        <span class="tag tag-d">volume mounted read-only</span>
+        <div class="card-body" style="margin-top:8px">
+          One <code>.md</code> file per agent role.<br>
+          Loaded at runtime by <code>prompt_builder</code>.<br>
+          Edit without rebuilding the image.<br>
+          Each ends with <code>{{task_description}}</code> and <code>{{dependencies_output}}</code> placeholders.
+        </div>
+      </div>
+      <div class="card red col3">
+        <div class="card-title">LLMs</div>
+        <div class="card-sub">External / local</div>
+        <span class="tag tag-e">Anthropic API</span>
+        <span class="tag tag-o">OpenAI API</span>
+        <span class="tag tag-g">Gemini API</span>
+        <span class="tag tag-d">Ollama local</span>
+        <div class="card-body" style="margin-top:8px">
+          <code>claude-*</code> → Anthropic API<br>
+          <code>openai/*</code> → OpenAI API<br>
+          <code>gemini/*</code> → Google Gemini API<br>
+          <code>ollama/*</code> → local Ollama at :11434<br>
+          Routed by model name prefix in <code>dispatcher.py</code>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════
+     2. A RUN FROM START TO FINISH
+══════════════════════════════════════════ -->
+<section>
+  <h2>2 — A run from start to finish</h2>
+  <div class="flow-steps">
+    <div class="fstep">
+      <div class="fstep-n">1</div>
+      <div class="fstep-title">User submits</div>
+      <div class="fstep-body">TaskForm POSTs to <code>/runs</code>. Dispatcher writes a Run row + a planner Job (status=ready) immediately.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">2</div>
+      <div class="fstep-title">Planner runs</div>
+      <div class="fstep-body">Scheduler picks up the ready planner job and dispatches it. Planner calls LLM and returns <code>subtask_list</code> JSON.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">3</div>
+      <div class="fstep-title">DAG produced</div>
+      <div class="fstep-body">Dispatcher writes one Job row per subtask with role, model, dependencies, estimated complexity and tokens.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">4</div>
+      <div class="fstep-title">Scheduler loop</div>
+      <div class="fstep-body">Every 2s: find ready jobs → flip to running → <code>asyncio.create_task()</code> per job. Max 5 concurrent.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">5</div>
+      <div class="fstep-title">Job executes</div>
+      <div class="fstep-body">Loads agent .md, builds prompt (task + dep outputs), calls LLM via provider prefix, streams tokens via SSE.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">6</div>
+      <div class="fstep-title">Output stored</div>
+      <div class="fstep-body">LLM response written to <code>jobs.output</code>. Job marked completed. Dependent jobs' inputs updated.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">7</div>
+      <div class="fstep-title">Unblock next jobs</div>
+      <div class="fstep-body"><code>_promote_ready_jobs()</code> checks all pending jobs. If all <code>depends_on</code> completed → status=ready.</div>
+      <div class="fstep-arrow">›</div>
+    </div>
+    <div class="fstep">
+      <div class="fstep-n">8</div>
+      <div class="fstep-title">Run completes</div>
+      <div class="fstep-body">When no jobs remain pending/running, Run marked completed. <code>run_completed</code> SSE event sent.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════
+     3. AGENT DAG (typical run)
+══════════════════════════════════════════ -->
+<section>
+  <h2>3 — Agent DAG (typical run)</h2>
+  <div class="dag">
+    <div class="dag-row">
+      <div class="dag-node dn-plan">planner<div class="dag-label">always first · creates DAG</div><div class="dag-model">openai/gpt-4o</div></div>
+    </div>
+    <div class="dag-connector">↓</div>
+    <div class="dag-row">
+      <div class="dag-node dn-first">solution_designer<div class="dag-label">architecture · always first</div><div class="dag-model">openai/gpt-4o</div></div>
+    </div>
+    <div class="dag-connector">↓&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓</div>
+    <div class="dag-row">
+      <div class="dag-node dn-db">database_architect<div class="dag-label">schema &amp; indexes</div><div class="dag-model">gemini/gemini-2.5-pro</div></div>
+      <div class="dag-node dn-fe">frontend_developer<div class="dag-label">parallel with db/be</div><div class="dag-model">gemini/gemini-2.5-pro</div></div>
+    </div>
+    <div class="dag-connector">↓</div>
+    <div class="dag-row">
+      <div class="dag-node dn-be">backend_developer<div class="dag-label">FastAPI · SQLModel · Python</div><div class="dag-model">gemini/gemini-2.5-pro</div></div>
+    </div>
+    <div class="dag-connector">↓&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓</div>
+    <div class="dag-row">
+      <div class="dag-node dn-test">tester<div class="dag-label">test suites</div><div class="dag-model">gemini/gemini-2.0-flash</div></div>
+      <div class="dag-node dn-rev">reviewer_backend<div class="dag-label">code + security review</div><div class="dag-model">openai/gpt-4o</div></div>
+      <div class="dag-node dn-rev">reviewer_frontend<div class="dag-label">frontend review</div><div class="dag-model">openai/gpt-4o-mini</div></div>
+    </div>
+    <div class="dag-connector">↓</div>
+    <div class="dag-row">
+      <div class="dag-node dn-devops">devops<div class="dag-label">Docker · K8s · CI/CD</div><div class="dag-model">openai/gpt-4o-mini</div></div>
+    </div>
+    <div class="dag-legend">
+      <div class="dag-legend-item"><div class="dag-legend-dot" style="background:#1d5fa0"></div>entry / planning</div>
+      <div class="dag-legend-item"><div class="dag-legend-dot" style="background:#1a7a45"></div>data layer</div>
+      <div class="dag-legend-item"><div class="dag-legend-dot" style="background:#5f24b0"></div>code generation</div>
+      <div class="dag-legend-item"><div class="dag-legend-dot" style="background:#1a7a78"></div>review / test</div>
+      <div class="dag-legend-item"><div class="dag-legend-dot" style="background:#903030"></div>infra</div>
+      <div class="dag-legend-item" style="color:#556; font-style:italic;">italic text = default model (overridable via routing or manual selection)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════
+     4. MODEL PROVIDERS & ROUTING
+══════════════════════════════════════════ -->
+<section>
+  <h2>4 — Model providers &amp; routing</h2>
+
+  <div class="row" style="margin-bottom:20px">
+    <div class="card blue col2">
+      <div class="card-title">Provider prefixes</div>
+      <div class="card-sub">Model name → client selection in <code>pick_llm_client()</code></div>
+      <div class="card-body">
+        <code>claude-*</code> → Anthropic SDK (streaming)<br>
+        <code>openai/*</code> → OpenAI AsyncOpenAI (streaming)<br>
+        <code>gemini/*</code> → google.generativeai (streaming)<br>
+        <code>ollama/*</code> → local Ollama REST at :11434<br><br>
+        Prefix is stripped before passing to the provider SDK.<br>
+        All four use token-level streaming → SSE <code>job_token</code> events.
+      </div>
+    </div>
+    <div class="card indigo col2">
+      <div class="card-title">Routing modes</div>
+      <div class="card-sub">Set per run via <code>routing_mode</code> field</div>
+      <div class="card-body">
+        <b>manual</b> — user selects a model per agent in the frontend before submitting. Per-agent selections sent in <code>agent_models</code> map.<br><br>
+        <b>auto_route</b> — planner scores each subtask for complexity (1–5) and estimated tokens. Routing config picks the appropriate model tier. User sees a review panel before execution.
+      </div>
+    </div>
+    <div class="card gray col2">
+      <div class="card-title">preferred_provider</div>
+      <div class="card-sub">Optional — forces all agents onto one vendor</div>
+      <div class="card-body">
+        When set, all subtask models come from the chosen vendor only.<br><br>
+        <b>openai</b> → gpt-4o / gpt-4o-mini<br>
+        <b>gemini</b> → gemini-2.5-pro / gemini-2.0-flash<br>
+        <b>anthropic</b> → claude-sonnet-4-6 / claude-haiku-4-5<br>
+        <b>local</b> → ollama/qwen2.5:14b / ollama/llama3.1:8b<br><br>
+        High complexity / high token jobs get the strong tier; low jobs get fallback tier.
+      </div>
+    </div>
+  </div>
+
+  <div style="overflow-x:auto;">
+    <table class="rtable">
+      <thead>
+        <tr>
+          <th>Agent role</th>
+          <th>Group</th>
+          <th>Strong model (complexity ≥ 4 or tokens ≥ 4k)</th>
+          <th>Fallback model (low complexity + low tokens)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>planner</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>project_manager</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>solution_designer</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>reviewer_backend</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>reviewer_frontend</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>devops</td><td><span class="role-badge rb-planning">planning</span></td><td class="model-strong">openai/gpt-4o</td><td class="model-fallbk">openai/gpt-4o-mini</td></tr>
+        <tr><td>backend_developer</td><td><span class="role-badge rb-coding">coding</span></td><td class="model-strong">gemini/gemini-2.5-pro</td><td class="model-fallbk">gemini/gemini-2.0-flash</td></tr>
+        <tr><td>frontend_developer</td><td><span class="role-badge rb-coding">coding</span></td><td class="model-strong">gemini/gemini-2.5-pro</td><td class="model-fallbk">gemini/gemini-2.0-flash</td></tr>
+        <tr><td>database_architect</td><td><span class="role-badge rb-coding">coding</span></td><td class="model-strong">gemini/gemini-2.5-pro</td><td class="model-fallbk">gemini/gemini-2.0-flash</td></tr>
+        <tr><td>debugger</td><td><span class="role-badge rb-coding">coding</span></td><td class="model-strong">gemini/gemini-2.5-pro</td><td class="model-fallbk">gemini/gemini-2.0-flash</td></tr>
+        <tr><td>tester</td><td><span class="role-badge rb-coding">coding</span></td><td class="model-strong">gemini/gemini-2.0-flash</td><td class="model-fallbk">gemini/gemini-2.0-flash</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin-top:10px;font-size:0.75rem;color:#556;">
+    Priority order for model resolution: <b>user_override</b> (manual mode) → <b>preferred_provider</b> → <b>routing table</b> → <b>.md frontmatter default</b> → global fallback (<code>openai/gpt-4o-mini</code>).
+    Full implementation in <code>apps/dispatcher/app/agent_routing.py</code> <span class="planned-badge">planned</span>
+  </p>
+</section>
+
+<!-- ══════════════════════════════════════════
+     5. SSE EVENT TIMELINE
+══════════════════════════════════════════ -->
+<section>
+  <h2>5 — SSE event stream (browser ← dispatcher)</h2>
+  <div class="sse-timeline">
+    <div class="sse-evt"><span class="sse-type t-start">run_started</span><span class="sse-desc">Run created, planner job dispatched</span></div>
+    <div class="sse-evt"><span class="sse-type t-start">job_started</span><span class="sse-desc">A job began executing — payload: <code>job_id</code>, <code>role</code>, <code>model</code></span></div>
+    <div class="sse-evt"><span class="sse-type t-token">job_token</span><span class="sse-desc">One LLM token streamed — payload: <code>job_id</code>, <code>token</code> (may fire hundreds of times)</span></div>
+    <div class="sse-evt"><span class="sse-type t-token">job_token</span><span class="sse-desc">... more tokens ...</span></div>
+    <div class="sse-evt"><span class="sse-type t-done">job_completed</span><span class="sse-desc">Job finished — output stored in DB, dependent jobs become ready</span></div>
+    <div class="sse-evt"><span class="sse-type t-review">planner_review</span><span class="sse-desc"><span class="planned-badge">planned</span> Planner done in auto_route — payload: suggested models per role. Frontend shows review panel; run pauses until user approves via <code>POST /runs/{id}/approve</code></span></div>
+    <div class="sse-evt"><span class="sse-type t-fail">job_failed</span><span class="sse-desc">Job errored — payload: <code>job_id</code>, <code>error</code></span></div>
+    <div class="sse-evt"><span class="sse-type t-ping">ping</span><span class="sse-desc">Keepalive sent every 15s to prevent connection timeout</span></div>
+    <div class="sse-evt"><span class="sse-type t-done">run_completed</span><span class="sse-desc">All jobs finished — browser can close EventSource</span></div>
+  </div>
+  <p style="margin-top:14px;font-size:0.78rem;color:#556;">The browser opens <code>GET /runs/{id}/stream</code> as an <code>EventSource</code>. The dispatcher's in-memory <code>SSEManager</code> holds a channel per run_id and fans out events to all connected clients.</p>
+</section>
+
+<!-- ══════════════════════════════════════════
+     6. STRUCTURED LOGS
+══════════════════════════════════════════ -->
+<section>
+  <h2>6 — Structured log events</h2>
+  <div style="overflow-x:auto;">
+    <table class="log-table">
+      <thead>
+        <tr><th>Tag</th><th>Meaning</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="log-tag">[STARTUP] / [SHUTDOWN]</td><td>Container lifecycle events</td></tr>
+        <tr><td class="log-tag">[API_REQ] / [API_RESP]</td><td>Every HTTP request — body preview, status code, duration</td></tr>
+        <tr><td class="log-tag">[LLM_START] / [LLM_END]</td><td>LLM call — provider, model, prompt size, response size, duration</td></tr>
+        <tr><td class="log-tag">[LLM_ERROR]</td><td>LLM failure with error details</td></tr>
+        <tr><td class="log-tag">[JOB_START] / [JOB_END] / [JOB_ERROR]</td><td>Job lifecycle events with run_id and job_id</td></tr>
+        <tr><td class="log-tag">[SCHEDULER]</td><td>Jobs promoted to ready or dispatched in each scheduler tick</td></tr>
+        <tr><td class="log-tag">[PLANNER]</td><td>Subtask DAG creation events (subtask count, roles)</td></tr>
+        <tr><td class="log-tag">[ROUTING]</td><td><span class="planned-badge">planned</span> Model resolution decisions — assigned vs resolved model per job</td></tr>
+        <tr><td class="log-tag">[FALLBACK]</td><td><span class="planned-badge">planned</span> Primary model failed, retrying with fallback model</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin-top:10px;font-size:0.75rem;color:#556;">Logs written to stdout and <code>logs/dispatcher.log</code> (daily rotation, previous day deleted at midnight UTC). The <code>logs/</code> directory is bind-mounted from the host so logs persist across container restarts.</p>
+</section>
+
+<!-- ══════════════════════════════════════════
+     7. RAG PIPELINE
+══════════════════════════════════════════ -->
+<section>
+  <h2>7 — RAG pipeline (context ingestion)</h2>
+  <div class="rag-pipe">
+    <div class="rag-stage">
+      <h3>📁 Source</h3>
+      <p>File upload via <code>POST /context/upload</code> or GitHub repo via <code>POST /context/github</code>.<br><br><code>github_fetcher.py</code> clones the repo to <code>/tmp/repos</code> and lists source files.</p>
+    </div>
+    <div class="rag-arrow">→</div>
+    <div class="rag-stage">
+      <h3>✂️ Chunk</h3>
+      <p><code>ingest.py</code> splits each file into overlapping text chunks (e.g. 512 tokens with overlap).<br><br>Chunk size balances context richness vs. embedding cost.</p>
+    </div>
+    <div class="rag-arrow">→</div>
+    <div class="rag-stage">
+      <h3>🔢 Embed</h3>
+      <p><code>sentence-transformers</code> converts each chunk into a float vector (embedding).<br><br>First call downloads the model (~90 MB). Subsequent calls are fast.</p>
+    </div>
+    <div class="rag-arrow">→</div>
+    <div class="rag-stage">
+      <h3>💾 Store</h3>
+      <p><code>vector_store.py</code> writes vectors + chunk text into <b>ChromaDB</b>.<br><br>Persisted to <code>/data/chroma</code> (Docker volume <code>chroma_data</code>).</p>
+    </div>
+    <div class="rag-arrow">→</div>
+    <div class="rag-stage">
+      <h3>🔍 Query</h3>
+      <p><code>context_builder.py</code> embeds the current task description and runs a similarity search.<br><br>Returns top-N most relevant code chunks.</p>
+    </div>
+    <div class="rag-arrow">→</div>
+    <div class="rag-stage">
+      <h3>💬 Inject</h3>
+      <p><code>prompt_builder.py</code> appends the retrieved chunks to the agent system prompt before calling the LLM.<br><br>The AI "sees" relevant code without the full repo in context.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════
+     8. MONOREPO FILE MAP
+══════════════════════════════════════════ -->
+<section>
+  <h2>8 — Monorepo file map</h2>
+  <div class="tree">
+    <div class="tree-line"><span class="tree-path tree-hl">apps/dispatcher/app/</span><span class="tree-desc">FastAPI application</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">config.py</span><span class="tree-desc">All settings via pydantic-settings — ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OLLAMA_BASE_URL</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">models.py</span><span class="tree-desc">SQLModel tables: Run · Job · SSEEvent · ContextSource</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">main.py</span><span class="tree-desc">FastAPI app, CORS, lifespan (starts scheduler)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">dispatcher.py</span><span class="tree-desc">execute_job() — build prompt → call LLM (Anthropic/OpenAI/Gemini/Ollama) → store output → publish SSE</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">scheduler.py</span><span class="tree-desc">scheduler_loop() — poll DB every 2s, SELECT FOR UPDATE SKIP LOCKED</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">sse.py</span><span class="tree-desc">SSEManager — in-memory channel per run_id, asyncio.Queue per client</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">agent_routing.py</span><span class="tree-desc" style="color:#c07aef;">PLANNED — ROUTING_TABLE, PROVIDER_TIERS, resolve_model() priority chain</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">routes/runs.py</span><span class="tree-desc">POST /runs · GET /runs/{id} · POST /runs/{id}/approve (planned)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">routes/jobs.py</span><span class="tree-desc">GET /runs/{id}/jobs</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">routes/sse.py</span><span class="tree-desc">GET /runs/{id}/stream (EventSource endpoint)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">routes/context.py</span><span class="tree-desc">POST /context/upload · POST /context/github</span></div>
+    <div class="tree-line" style="margin-top:10px"><span class="tree-path tree-hl">apps/dispatcher/alembic/</span><span class="tree-desc">DB migrations</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">env.py</span><span class="tree-desc">Reads DATABASE_URL env var → overrides alembic.ini localhost default</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">versions/001_initial_schema.py</span><span class="tree-desc">Creates all 4 tables</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">versions/002_add_routing_fields.py</span><span class="tree-desc" style="color:#c07aef;">PLANNED — adds preferred_provider and agent_models columns to runs</span></div>
+    <div class="tree-line" style="margin-top:10px"><span class="tree-path tree-hl">apps/frontend/src/</span><span class="tree-desc">Next.js 14 app</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">lib/types.ts</span><span class="tree-desc">Run · Job · SSEEvent · PreferredProvider TypeScript interfaces</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">lib/api.ts</span><span class="tree-desc">Fetch wrapper for all API calls + openSSEStream()</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">components/TaskForm.tsx</span><span class="tree-desc">Submit form — task, routing mode, per-agent model selector, preferred_provider selector</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">components/JobCard.tsx</span><span class="tree-desc">Single job status card with role badge and output</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">components/SSEStream.tsx</span><span class="tree-desc">Manages EventSource lifecycle, dispatches events to parent</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">components/RunView.tsx</span><span class="tree-desc">Combines SSEStream + JobCard list — the live run page</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">components/PlannerReview.tsx</span><span class="tree-desc" style="color:#c07aef;">PLANNED — review panel shown after planner_review SSE event; lets user approve/adjust models before execution</span></div>
+    <div class="tree-line" style="margin-top:10px"><span class="tree-path tree-hl">packages/agents/</span><span class="tree-desc">Agent system prompts (Markdown)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">planner.md</span><span class="tree-desc">Produces the Job DAG — outputs subtask_list JSON with role, description, depends_on, complexity, estimated_tokens, model</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">solution_designer.md · backend_developer.md · …</span><span class="tree-desc">One file per role. YAML frontmatter (model:, version:) stripped by prompt_builder. Ends with {{task_description}} + {{dependencies_output}} placeholders.</span></div>
+    <div class="tree-line" style="margin-top:10px"><span class="tree-path tree-hl">packages/prompts/</span><span class="tree-desc">Prompt utilities (lightweight)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">prompt_builder.py</span><span class="tree-desc">build_prompt(agent_md, task, deps) — strips YAML frontmatter, substitutes {{key}} placeholders</span></div>
+    <div class="tree-line" style="margin-top:10px"><span class="tree-path tree-hl">packages/rag/</span><span class="tree-desc">RAG utilities (heavy — chromadb + sentence-transformers)</span></div>
+    <div class="tree-line tree-indent1"><span class="tree-path">vector_store.py · ingest.py · github_fetcher.py · context_builder.py</span><span class="tree-desc">Full ingestion + retrieval pipeline</span></div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════
+     9. DOCKER VOLUMES & NETWORK
+══════════════════════════════════════════ -->
+<section>
+  <h2>9 — Docker volumes &amp; network</h2>
+  <div class="row">
+    <div class="card orange col2">
+      <div class="card-title">pg_data</div>
+      <div class="card-sub">Named volume → Postgres container</div>
+      <div class="card-body">Persists database across container restarts. Survives <code>docker compose down</code>. Only destroyed by <code>docker compose down -v</code>.</div>
+    </div>
+    <div class="card teal col2">
+      <div class="card-title">chroma_data</div>
+      <div class="card-sub">Named volume → Dispatcher container at /data/chroma</div>
+      <div class="card-body">Stores ChromaDB vector embeddings. Persists RAG index across container restarts.</div>
+    </div>
+    <div class="card purple col2">
+      <div class="card-title">Dev bind mounts</div>
+      <div class="card-sub">Host paths → Dispatcher container</div>
+      <div class="card-body">
+        <code>./apps/dispatcher → /app</code> hot-reload Python changes<br>
+        <code>./packages/agents → /app/packages/agents</code> edit agent prompts without rebuild<br><br>
+        <b>⚠ The /app mount replaces the whole directory.</b> packages/rag and packages/prompts are installed to <code>/packages/</code> at build time to avoid being wiped.
+      </div>
+    </div>
+    <div class="card gray col2">
+      <div class="card-title">Docker network</div>
+      <div class="card-sub">Internal bridge network</div>
+      <div class="card-body">
+        Containers address each other by service name:<br>
+        <code>postgres:5432</code> · <code>ollama:11434</code><br><br>
+        Host accesses via mapped ports:<br>
+        <code>localhost:5432</code> · <code>localhost:8000</code> · <code>localhost:11434</code><br><br>
+        External APIs (Anthropic, OpenAI, Gemini) reached directly from dispatcher container over the internet.
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

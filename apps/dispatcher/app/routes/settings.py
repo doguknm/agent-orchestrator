@@ -15,10 +15,12 @@ from providers.registry import build_registry
 router = APIRouter(tags=["settings"])
 
 PROVIDER_KEY_MAP: dict[str, str] = {
-    "anthropic": "anthropic_api_key",
-    "openai":    "openai_api_key",
-    "gemini":    "gemini_api_key",
-    "ollama":    "ollama_base_url",
+    "anthropic":    "anthropic_api_key",
+    "openai":       "openai_api_key",
+    "gemini":       "gemini_api_key",
+    "ollama":       "ollama_base_url",
+    "deepseek":     "deepseek_api_key",
+    "ollama-cloud": "ollama_cloud_api_key",
 }
 
 
@@ -35,10 +37,14 @@ async def _load_db_settings(session: AsyncSession) -> dict[str, str]:
 async def _build_effective_settings(session: AsyncSession) -> Any:
     db = await _load_db_settings(session)
     return SimpleNamespace(
-        openai_api_key    = db.get("openai_api_key")    or settings.openai_api_key,
-        anthropic_api_key = db.get("anthropic_api_key") or settings.anthropic_api_key,
-        gemini_api_key    = db.get("gemini_api_key")    or settings.gemini_api_key,
-        ollama_base_url   = db.get("ollama_base_url")   or settings.ollama_base_url,
+        openai_api_key       = db.get("openai_api_key")       or settings.openai_api_key,
+        anthropic_api_key    = db.get("anthropic_api_key")    or settings.anthropic_api_key,
+        gemini_api_key       = db.get("gemini_api_key")       or settings.gemini_api_key,
+        ollama_base_url      = db.get("ollama_base_url")      or settings.ollama_base_url,
+        deepseek_api_key     = db.get("deepseek_api_key")     or settings.deepseek_api_key,
+        deepseek_base_url    = db.get("deepseek_base_url")    or settings.deepseek_base_url,
+        ollama_cloud_api_key = db.get("ollama_cloud_api_key") or settings.ollama_cloud_api_key,
+        ollama_cloud_base_url= db.get("ollama_cloud_base_url")or settings.ollama_cloud_base_url,
     )
 
 
