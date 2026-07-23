@@ -2,6 +2,10 @@
 
 Guidance for Claude Code when working in this repository.
 
+## AI Tools
+
+NOTEBOOKLM_NOTEBOOK_ID: 54c81d89-5bed-4755-8dc5-2ff58685ae33
+
 ## Project Overview
 
 A multi-agent software development orchestrator. Users submit tasks via a Next.js UI. A Planner AI decomposes them into a DAG of specialist agent Jobs stored in Postgres. A polling scheduler executes ready jobs in parallel, calls the appropriate LLM, and streams tokens to the browser via SSE.
